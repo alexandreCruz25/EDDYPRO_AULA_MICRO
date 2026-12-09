@@ -21,6 +21,7 @@ Celulas:
   S4 Estatisticas dos fluxos do periodo e resumo dos -9999
   S5 Ciclo diario (media +/- desvio padrao), SEM filtro (todas as meias horas)
   S6 Comparacao com o EddyPro: ciclos lado a lado (mesma escala)
+  S7 Serie temporal dos dados brutos de 10 Hz (periodo inteiro)
 
 As funcoes estao em funcoes_asc.py (as mesmas da versao completa).
 Rode celula por celula (#%%) no Spyder ou no VS Code.
@@ -211,3 +212,28 @@ fig = plot_comparacao_ciclo(
     versao='energia', estatistica='media', faixa='dp',
     limites=LIMITES_COMPARACAO_ENERGIA)
 plt.show()
+
+
+#%% S7. Serie temporal dos dados brutos de 10 Hz (periodo inteiro)
+# Le de novo os .asc, um por vez, so com as 7 colunas do grafico (mais leve
+# que a leitura completa). Unico tratamento: -9999 -> NaN, como no resto da
+# versao simples. u, v e w sao os eixos do anemometro (sem rotacao: a
+# rotacao muda a cada 30 min). Todos os registros aparecem, sem filtro.
+
+import matplotlib.pyplot as plt
+
+from config import NOME_PERIODO
+from funcoes_asc import ler_serie_periodo, plot_serie_periodo
+
+PASTA_FIG = pasta_saida_asc(PERIODO, 'figuras', versao='simples')
+
+serie_10hz = ler_serie_periodo(arquivos)
+print(f'{len(serie_10hz):,} registros de '
+      f'{serie_10hz.index.min():%d/%m %H:%M} a {serie_10hz.index.max():%d/%m %H:%M}')
+
+fig = plot_serie_periodo(
+    serie_10hz, f'Campina - {NOME_PERIODO[PERIODO]} - Raw Data (10 Hz)',
+    arquivo=PASTA_FIG / '05_serie_temporal_10hz.png')
+plt.show()
+
+del serie_10hz      # libera a memoria

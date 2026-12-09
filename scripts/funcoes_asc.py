@@ -1250,3 +1250,90 @@ def dividir_por_etapa(tabela, etapas=ETAPAS_TABELA_30MIN):
     if sobra:
         print('Aviso: colunas que nao entraram em nenhuma etapa:', sobra)
     return saida
+
+
+#%% Serie temporal de 10 Hz do periodo inteiro (versao simples)
+
+# Variaveis da serie temporal (colunas do .asc), na ordem dos paineis
+COLUNAS_SERIE = ['U (m/s)', 'V (m/s)', 'W (m/s)', 'T (C)',
+                 'CO2 (umol/mol)', 'H2O (mmol/mol)', 'CO2 Signal Strength']
+ROTULOS_SERIE = {**ROTULOS_10HZ,
+                 'CO2 (umol/mol)': 'CO$_2$ (µmol mol$^{-1}$)',
+                 'CO2 Signal Strength': 'IRGA signal (%)'}
+CORES_SERIE = {**CORES_10HZ,
+               'CO2 (umol/mol)': '#000000',
+               'CO2 Signal Strength': '#E69F00'}
+
+
+def ler_serie_periodo(arquivos, colunas=COLUNAS_SERIE, ausente=-9999):
+    """Junta os registros de 10 Hz de todos os arquivos do periodo, so com
+    as `colunas` pedidas (leitura com usecols, em float32, para pesar pouco).
+
+    Unico tratamento: -9999 -> NaN (o mesmo da versao simples).
+    Depois de cada arquivo entra uma linha vazia (NaN), para a linha do
+    grafico nao ligar um intervalo ao seguinte quando falta um arquivo.
+
+    Retorna um DataFrame com indice = horario local de cada registro.
+    """
+    import time
+    import numpy as np
+
+    partes = []
+    t0 = time.perf_counter()
+    for i, arq in enumerate(arquivos, start=1):
+        df = pd.read_csv(arq, sep='\t', skiprows=N_LINHAS_CABECALHO,
+                         usecols=['Seconds', 'Nanoseconds'] + list(colunas))
+        tempo = pd.to_datetime(df['Seconds'] * 1_000_000_000 + df['Nanoseconds'],
+                               unit='ns', utc=True)
+        dados = df[list(colunas)].astype('float32')
+        dados = dados.mask(dados == ausente)
+        dados.index = tempo
+        # linha vazia 0,05 s depois do ultimo registro (quebra a linha)
+        quebra = pd.DataFrame(np.nan, columns=dados.columns, dtype='float32',
+                              index=[tempo.iloc[-1] + pd.Timedelta(milliseconds=50)])
+        partes += [dados, quebra]
+        if i % 25 == 0 or i == len(arquivos):
+            print(f'  {i}/{len(arquivos)} arquivos lidos '
+                  f'({time.perf_counter() - t0:.0f} s)')
+    serie = pd.concat(partes)
+    serie.index = serie.index.tz_convert(FUSO_LOCAL)
+    serie.index.name = 'datetime_local'
+    return serie
+
+
+def plot_serie_periodo(serie, titulo, arquivo=None, colunas=None,
+                       rotulos=None, cores=None):
+    """Serie temporal de 10 Hz do periodo, uma variavel por painel, com
+    todos os registros (sem filtro). As linhas sao rasterizadas para o
+    arquivo nao ficar pesado."""
+    import matplotlib.pyplot as plt
+    import matplotlib.dates as mdates
+
+    colunas = colunas or [c for c in COLUNAS_SERIE if c in serie.columns]
+    rotulos = rotulos or ROTULOS_SERIE
+    cores = cores or CORES_SERIE
+    # horario local sem fuso -> numero de dias do matplotlib (conversao
+    # vetorizada; com fuso, o matplotlib converte registro por registro e
+    # fica muito lento com milhoes de pontos)
+    x = mdates.date2num(serie.index.tz_localize(None).values)
+
+    fig, eixos = plt.subplots(len(colunas), 1,
+                              figsize=(12, 1.55 * len(colunas)), sharex=True)
+    for ax, col in zip(eixos, colunas):
+        ax.plot(x, serie[col].values, color=cores.get(col, 'k'), lw=0.3,
+                rasterized=True)
+        ax.set_ylabel(rotulos.get(col, col))
+        ax.grid(alpha=0.3)
+        ax.margins(x=0.005)
+
+    eixos[-1].xaxis.set_major_locator(mdates.DayLocator())
+    eixos[-1].xaxis.set_minor_locator(mdates.HourLocator(byhour=[6, 12, 18]))
+    eixos[-1].xaxis.set_major_formatter(mdates.DateFormatter('%d/%m'))
+    eixos[-1].set_xlabel('Local time (UTC-4)')
+    eixos[0].set_title(titulo, loc='left')
+    fig.align_ylabels(eixos)
+    fig.tight_layout()
+    if arquivo is not None:
+        fig.savefig(arquivo, dpi=200, bbox_inches='tight')
+        print('Figura salva em:', arquivo)
+    return fig
