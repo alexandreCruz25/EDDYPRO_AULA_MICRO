@@ -1202,3 +1202,51 @@ def processar_pasta(arquivos, funcao=processar_arquivo_simples):
     tabela = pd.DataFrame(linhas)
     erros = pd.DataFrame(erros, columns=['arquivo', 'erro'])
     return tabela, erros
+
+
+#%% Tabela de 30 min separada por etapa do calculo
+
+# Colunas que identificam a meia hora (repetidas em todas as tabelas)
+COLUNAS_ID = ['arquivo', 'date_local', 'time_start_local', 'time_end_local']
+
+# Etapa do calculo -> (nome do arquivo, colunas da tabela 01)
+ETAPAS_TABELA_30MIN = {
+    'etapa1': ('01_etapa1_dado_ausente_-9999.csv',
+               ['n_registros', 'n_ausentes_-9999', 'percentual_ausente',
+                'n_-9999_u', 'n_-9999_v', 'n_-9999_w', 'n_-9999_T_sonica',
+                'n_-9999_H2O', 'n_-9999_pressao']),
+    'etapa2': ('02_etapa2_rotacao_dupla.csv',
+               ['alfa_graus', 'beta_graus', 'vento_medio (m/s)',
+                'dp_u (m/s)', 'dp_v (m/s)', 'dp_w (m/s)']),
+    'etapa3': ('03_etapa3_medias_30min.csv',
+               ['T_sonica_media (C)', 'p_media (hPa)', 'q_media (kg/kg)',
+                'dp_T_sonica (C)', 'dp_H2O (mmol/mol)']),
+    'etapa4': ('04_etapa4_covariancias.csv',
+               ['cov_w_theta (K m/s)', 'cov_w_q (kg/kg m/s)',
+                'cov_u_w (m2/s2)']),
+    'etapa5': ('05_etapa5_propriedades_do_ar.csv',
+               ['rho (kg/m3)', 'cp (J/kg/K)', 'Lv (J/kg)']),
+    'etapa6': ('06_etapa6_fluxos.csv',
+               ['H (W/m2)', 'LE (W/m2)', 'Tau_folha (N/m2)',
+                'Tau_conv_eddypro (N/m2)', 'u_star (m/s)']),
+}
+
+
+def dividir_por_etapa(tabela, etapas=ETAPAS_TABELA_30MIN):
+    """Separa a tabela de 30 min (01_fluxos_30min_simples.csv) em uma
+    tabela por etapa do calculo. Cada tabela repete as colunas de
+    identificacao da meia hora (COLUNAS_ID).
+
+    Confere se toda coluna da tabela original foi para alguma etapa.
+
+    Retorna {nome_do_arquivo: DataFrame}.
+    """
+    usadas = set(COLUNAS_ID) | {'date_utc', 'time_start_utc', 'time_end_utc'}
+    saida = {}
+    for nome, colunas in etapas.values():
+        saida[nome] = tabela[COLUNAS_ID + colunas]
+        usadas |= set(colunas)
+    sobra = [c for c in tabela.columns if c not in usadas]
+    if sobra:
+        print('Aviso: colunas que nao entraram em nenhuma etapa:', sobra)
+    return saida

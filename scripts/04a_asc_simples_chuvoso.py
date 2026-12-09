@@ -17,10 +17,10 @@ Celulas:
   S1 Lista de arquivos
   S2 Teste com um arquivo
   S3 Todos os arquivos -> tabela de 30 min (+ salvar CSV)
+  S3b Tabela de 30 min separada por etapa do calculo (tabelas/etapas)
   S4 Estatisticas dos fluxos do periodo e resumo dos -9999
   S5 Ciclo diario (media +/- desvio padrao), SEM filtro (todas as meias horas)
   S6 Comparacao com o EddyPro: ciclos lado a lado (mesma escala)
-  S6 Comparacao com o EddyPro (estatisticas, dispersao e ciclos sobrepostos)
 
 As funcoes estao em funcoes_asc.py (as mesmas da versao completa).
 Rode celula por celula (#%%) no Spyder ou no VS Code.
@@ -78,6 +78,24 @@ print('Tabelas salvas em:', PASTA_TAB)
 
 print(fluxos_30min[['date_local', 'time_start_local', 'H (W/m2)',
                     'LE (W/m2)', 'Tau_folha (N/m2)']].describe().round(2))
+
+#%% S3b. Tabela de 30 min separada por etapa do calculo
+# Le a tabela salva na S3 (nao precisa rodar o laco de novo) e salva uma
+# tabela por etapa em tabelas/etapas/:
+#   01 dado ausente (-9999)   02 rotacao dupla   03 medias dos 30 min
+#   04 covariancias           05 propriedades do ar (rho, cp, Lv)
+#   06 fluxos (H, LE, Tau, u*)
+
+from funcoes_asc import dividir_por_etapa
+
+PASTA_ETAPAS = PASTA_TAB / 'etapas'
+PASTA_ETAPAS.mkdir(exist_ok=True)
+
+t30 = pd.read_csv(PASTA_TAB / '01_fluxos_30min_simples.csv')
+for nome, tab in dividir_por_etapa(t30).items():
+    tab.to_csv(PASTA_ETAPAS / nome, index=False, encoding='utf-8-sig')
+    print(f'  {nome}: {tab.shape[0]} linhas x {tab.shape[1]} colunas')
+print('Tabelas salvas em:', PASTA_ETAPAS)
 
 #%% S4. Estatisticas dos fluxos do periodo e resumo dos dados ausentes (-9999)
 
