@@ -1,0 +1,7 @@
+﻿coluna,n_falhas_(blocos),n_interpolados,n_NaN_restantes,percentual_NaN_restante
+U (m/s),1,0,17,0.094
+V (m/s),1,0,17,0.094
+W (m/s),1,0,17,0.094
+T (C),1,0,17,0.094
+H2O (mmol/mol),0,0,0,0.0
+Pressure (kPa),0,0,0,0.0

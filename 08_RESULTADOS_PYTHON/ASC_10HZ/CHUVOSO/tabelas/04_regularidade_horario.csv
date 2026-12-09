@@ -1,0 +1,15 @@
+﻿item,valor,esperado,ok
+Numero de registros,18000,18000,sim
+Registros com horario repetido,0,0,sim
+Passo de tempo minimo (s),-1.900224,0.1,NAO
+Passo de tempo maximo (s),2.093355,0.1,NAO
+"Passos de tempo diferentes de 0,1 s",42,0,NAO
+Passo tipico do Sequence Number,30,(constante),sim
+Saltos no Sequence Number (passo diferente do tipico),0,0,sim
+Linhas em que Date+Time difere do horario calculado (>= 1 ms),0,0,sim
+Maior diferenca entre Date+Time e o horario calculado (s),0.000984,< 0.001,sim
+Inicio pelo nome do arquivo (UTC),2026-03-04 14:00:00+00:00,-,sim
+Inicio do arquivo (UTC),2026-03-04 14:00:00+00:00,2026-03-04 14:00:00+00:00,sim
+Fim do arquivo (UTC),2026-03-04 14:29:59.900000+00:00,2026-03-04 14:29:59.900000+00:00,sim
+Inicio do arquivo (local),2026-03-04 10:00:00-04:00,-,sim
+Fim do arquivo (local),2026-03-04 10:29:59.900000-04:00,-,sim

@@ -1,0 +1,6 @@
+﻿variavel,limite_inferior,limite_superior,minimo_encontrado,maximo_encontrado,n_abaixo,n_acima,n_removidos,percentual_removido,flag
+U (m/s),-30,30,-7.4434,2.14167,0,0,0,0.0,0
+V (m/s),-30,30,-2.48969,5.87862,0,0,0,0.0,0
+W (m/s),-10,10,-3.88286,2.63244,0,0,0,0.0,0
+T (C),-25,50,30.3744,33.5108,0,0,0,0.0,0
+H2O (mmol/mol),0,140,22.8312,27.7493,0,0,0,0.0,0

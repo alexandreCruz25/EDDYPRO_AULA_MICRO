@@ -1,0 +1,761 @@
+# -*- coding: utf-8 -*-
+"""
+Funcoes para os dados brutos de 10 Hz (.asc do LI-7500DS + anemometro sonico).
+
+Formato do .asc (extraido do .ghg):
+  - 7 linhas de cabecalho do instrumento (Model, SN, ..., Timezone: UTC)
+  - 1 linha 'DATAH' com os nomes das colunas
+  - linhas 'DATA' com os registros (10 por segundo), separadas por tabulacao
+O nome do arquivo marca o INICIO do intervalo de 30 min, em UTC.
+"""
+
+import re
+
+import pandas as pd
+
+from config import FUSO_ORIGEM, FUSO_LOCAL
+
+N_LINHAS_CABECALHO = 7
+
+
+#%% Leitura
+
+def ler_cabecalho_asc(caminho):
+    """Le as 7 linhas de cabecalho do instrumento e devolve um dicionario
+    (ex.: {'Model': 'LI-7500DS ...', 'Timezone': 'UTC', ...})."""
+    cabecalho = {}
+    with open(caminho, 'r', errors='replace') as f:
+        for _ in range(N_LINHAS_CABECALHO):
+            linha = f.readline().rstrip('\n')
+            chave, _, valor = linha.partition(':')
+            cabecalho[chave.strip()] = valor.strip()
+    return cabecalho
+
+
+def ler_asc(caminho):
+    """Le um arquivo .asc inteiro (todas as colunas).
+
+    Mantem as colunas originais, inclusive 'Date' e 'Time' (texto, UTC), e
+    acrescenta duas colunas de horario calculadas de Seconds + Nanoseconds:
+      datetime_utc   - instante de cada registro em UTC
+      datetime_local - o mesmo instante em hora de Manaus (UTC-4)
+    A primeira coluna ('DATAH'/'DATA'), que so marca o tipo da linha, e
+    descartada.
+
+    Retorna (df, cabecalho).
+    """
+    cabecalho = ler_cabecalho_asc(caminho)
+    df = pd.read_csv(caminho, sep='\t', skiprows=N_LINHAS_CABECALHO,
+                     dtype={'Date': str, 'Time': str})
+    df = df.drop(columns='DATAH')
+
+    tempo = pd.to_datetime(df['Seconds'] * 1_000_000_000 + df['Nanoseconds'],
+                           unit='ns', utc=True)
+    if FUSO_ORIGEM != 'UTC':
+        raise ValueError('ler_asc supoe arquivos em UTC')
+    df['datetime_utc'] = tempo
+    df['datetime_local'] = tempo.dt.tz_convert(FUSO_LOCAL)
+    return df, cabecalho
+
+
+# Grupo, descricao e uso de cada coluna do .asc (para a tabela da 5.1a)
+DESCRICAO_COLUNAS = {
+    'Seconds': ('Tempo', 'Segundos desde 01/01/1970 00:00 UTC', 'Tempo'),
+    'Nanoseconds': ('Tempo', 'Fracao do segundo, em nanossegundos (100000000 = 0,1 s)', 'Tempo'),
+    'Sequence Number': ('Tempo', 'Contador de registros do SmartFlux (serve para achar registros perdidos)', 'Controle de qualidade'),
+    'Diagnostic Value': ('Diagnostico', 'Codigo de diagnostico do LI-7500DS, em bits (decodificar na 5.1c)', 'Controle de qualidade'),
+    'Diagnostic Value 2': ('Diagnostico', 'Segundo codigo de diagnostico do LI-7500DS', 'Controle de qualidade'),
+    'DS Diagnostic Value': ('Diagnostico', 'Diagnostico especifico do modelo DS', 'Controle de qualidade'),
+    'Date': ('Tempo', 'Data do registro (UTC), em texto', 'Tempo (guia de leitura)'),
+    'Time': ('Tempo', 'Hora do registro (UTC) no formato hh:mm:ss:ms, em texto', 'Tempo (guia de leitura)'),
+    'CO2 Absorptance': ('Gases (IRGA)', 'Absorbancia de CO2 medida pelo analisador', '-'),
+    'H2O Absorptance': ('Gases (IRGA)', 'Absorbancia de H2O medida pelo analisador', '-'),
+    'CO2 (mmol/m^3)': ('Gases (IRGA)', 'Densidade molar de CO2', '-'),
+    'CO2 (mg/m^3)': ('Gases (IRGA)', 'Densidade massica de CO2', '-'),
+    'H2O (mmol/m^3)': ('Gases (IRGA)', 'Densidade molar de vapor d agua', '-'),
+    'H2O (g/m^3)': ('Gases (IRGA)', 'Densidade massica de vapor d agua (umidade absoluta)', '-'),
+    'Temperature (C)': ('Ambiente no IRGA', 'Temperatura do ar no IRGA (termistor, resposta lenta)', '-'),
+    'Pressure (kPa)': ('Ambiente no IRGA', 'Pressao atmosferica medida no IRGA', 'Fluxos (p em theta, q e rho)'),
+    'Cooler Voltage (V)': ('Internas do IRGA', 'Tensao do resfriador do detector', '-'),
+    'Chopper Cooler Voltage (V)': ('Internas do IRGA', 'Tensao do resfriador do chopper', '-'),
+    'Vin SmartFlux (V)': ('Internas do IRGA', 'Tensao de alimentacao do SmartFlux', '-'),
+    'CO2 (umol/mol)': ('Gases (IRGA)', 'Fracao molar de CO2', '-'),
+    'H2O (mmol/mol)': ('Gases (IRGA)', 'Fracao molar de vapor d agua', 'Fluxos (e e q -> LE)'),
+    'Dew Point (C)': ('Gases (IRGA)', 'Temperatura do ponto de orvalho', '-'),
+    'CO2 Signal Strength': ('Diagnostico', 'Intensidade do sinal do IRGA (%); cai com janela suja ou chuva', 'Controle de qualidade'),
+    'H2O Sample': ('Internas do IRGA', 'Sinal bruto do detector de H2O (amostra)', '-'),
+    'H2O Reference': ('Internas do IRGA', 'Sinal bruto do detector de H2O (referencia)', '-'),
+    'CO2 Sample': ('Internas do IRGA', 'Sinal bruto do detector de CO2 (amostra)', '-'),
+    'CO2 Reference': ('Internas do IRGA', 'Sinal bruto do detector de CO2 (referencia)', '-'),
+    'Vin DSI (V)': ('Internas do IRGA', 'Tensao de entrada da unidade de interface (DSI)', '-'),
+    'U (m/s)': ('Sonico', 'Componente do vento no eixo x do anemometro', 'Fluxos (u -> tau)'),
+    'V (m/s)': ('Sonico', 'Componente do vento no eixo y do anemometro', 'Fluxos (rotacao)'),
+    'W (m/s)': ('Sonico', 'Componente vertical do vento (eixo z)', 'Fluxos (w -> H, LE e tau)'),
+    'T (C)': ('Sonico', 'Temperatura sonica (10 Hz)', 'Fluxos (theta -> H)'),
+    'Anemometer Diagnostics': ('Diagnostico', 'Diagnostico do anemometro sonico (0 = sem erro)', 'Controle de qualidade'),
+    'CHK': ('Tempo', 'Checksum da linha (controle de transmissao dos dados)', '-'),
+    'datetime_utc': ('Criada no Python', 'Data e hora UTC de cada registro (Seconds + Nanoseconds)', 'Tempo'),
+    'datetime_local': ('Criada no Python', 'Data e hora local de Manaus (UTC-4)', 'Tempo'),
+}
+
+
+def tabela_colunas(df):
+    """Lista das colunas com unidade (tirada do parentese do nome), grupo,
+    descricao, uso na atividade, tipo, numero de valores vazios e o
+    primeiro valor."""
+    linhas = []
+    for i, col in enumerate(df.columns, start=1):
+        m = re.search(r'\(([^)]*)\)\s*$', col)
+        grupo, descricao, uso = DESCRICAO_COLUNAS.get(col, ('', '', ''))
+        linhas.append({
+            'n': i,
+            'coluna': col,
+            'unidade': m.group(1) if m else '',
+            'grupo': grupo,
+            'descricao': descricao,
+            'uso_na_atividade': uso,
+            'tipo': str(df[col].dtype),
+            'vazios': int(df[col].isna().sum()),
+            'primeiro_valor': df[col].iloc[0],
+        })
+    return pd.DataFrame(linhas).set_index('n')
+
+
+#%% Regularidade e horario (5.1b)
+
+def inicio_pelo_nome(caminho):
+    """Horario de inicio (UTC) escrito no nome do arquivo,
+    ex.: 2026-03-04T140000_smart3-00278.asc -> 2026-03-04 14:00:00 UTC."""
+    from pathlib import Path
+    return pd.to_datetime(Path(caminho).name[:17], format='%Y-%m-%dT%H%M%S',
+                          utc=True)
+
+
+def checar_regularidade(df, caminho, freq_hz=10, duracao_min=30):
+    """Confere se o arquivo e regular no tempo.
+
+    Retorna (resumo, contagens, irregulares):
+      resumo    - tabela item / valor / esperado / ok
+      contagens - quantas vezes aparece cada passo de tempo (s) e cada
+                  passo do Sequence Number
+      irregulares - as linhas em que o passo de tempo nao foi 0,1 s
+    """
+    esperado_n = freq_hz * 60 * duracao_min
+    passo_esperado = 1 / freq_hz
+
+    tempo = df['datetime_utc']
+    passo_t = tempo.diff().dt.total_seconds().round(6).iloc[1:]
+    passo_seq = df['Sequence Number'].diff().iloc[1:].astype(int)
+    passo_seq_tipico = int(passo_seq.mode().iloc[0])
+
+    # horario do texto Date + Time ('14:00:00:100' -> '14:00:00.100')
+    texto = df['Date'] + ' ' + df['Time'].str.replace(
+        r':(\d{3})$', r'.\1', regex=True)
+    tempo_texto = pd.to_datetime(texto, format='%Y-%m-%d %H:%M:%S.%f',
+                                 utc=True)
+    # o texto so tem milissegundos; diferencas < 1 ms sao arredondamento
+    dif_texto = (tempo_texto - tempo).dt.total_seconds().abs()
+    n_diferente = int((dif_texto >= 0.001).sum())
+
+    inicio_nome = inicio_pelo_nome(caminho)
+    fim_esperado = (inicio_nome + pd.Timedelta(minutes=duracao_min)
+                    - pd.Timedelta(seconds=passo_esperado))
+
+    itens = [
+        ('Numero de registros', len(df), esperado_n,
+         len(df) == esperado_n),
+        ('Registros com horario repetido', int(tempo.duplicated().sum()), 0,
+         not tempo.duplicated().any()),
+        ('Passo de tempo minimo (s)', passo_t.min(), passo_esperado,
+         passo_t.min() == passo_esperado),
+        ('Passo de tempo maximo (s)', passo_t.max(), passo_esperado,
+         passo_t.max() == passo_esperado),
+        ('Passos de tempo diferentes de 0,1 s', int((passo_t != passo_esperado).sum()), 0,
+         bool((passo_t == passo_esperado).all())),
+        ('Passo tipico do Sequence Number', passo_seq_tipico, '(constante)', True),
+        ('Saltos no Sequence Number (passo diferente do tipico)',
+         int((passo_seq != passo_seq_tipico).sum()), 0,
+         bool((passo_seq == passo_seq_tipico).all())),
+        ('Linhas em que Date+Time difere do horario calculado (>= 1 ms)',
+         n_diferente, 0, n_diferente == 0),
+        ('Maior diferenca entre Date+Time e o horario calculado (s)',
+         round(dif_texto.max(), 6), '< 0.001', dif_texto.max() < 0.001),
+        ('Inicio pelo nome do arquivo (UTC)', str(inicio_nome), '-', True),
+        ('Inicio do arquivo (UTC)', str(tempo.iloc[0]), str(inicio_nome),
+         tempo.iloc[0] == inicio_nome),
+        ('Fim do arquivo (UTC)', str(tempo.iloc[-1]), str(fim_esperado),
+         tempo.iloc[-1] == fim_esperado),
+        ('Inicio do arquivo (local)', str(df['datetime_local'].iloc[0]), '-', True),
+        ('Fim do arquivo (local)', str(df['datetime_local'].iloc[-1]), '-', True),
+    ]
+    resumo = pd.DataFrame(itens, columns=['item', 'valor', 'esperado', 'ok'])
+    resumo['ok'] = resumo['ok'].map({True: 'sim', False: 'NAO'})
+
+    contagens = pd.concat([
+        passo_t.value_counts().rename_axis('passo').reset_index()
+               .assign(variavel='Passo de tempo (s)'),
+        passo_seq.value_counts().rename_axis('passo').reset_index()
+                 .assign(variavel='Passo do Sequence Number'),
+    ], ignore_index=True)[['variavel', 'passo', 'count']]
+    contagens = contagens.rename(columns={'count': 'n_vezes'})
+
+    linhas = passo_t.index[passo_t != passo_esperado]
+    irregulares = df.loc[linhas, ['Sequence Number', 'Seconds', 'Nanoseconds',
+                                  'Date', 'Time']].copy()
+    irregulares.insert(0, 'linha', linhas)
+    irregulares['passo_tempo_s'] = passo_t.loc[linhas]
+    irregulares['passo_sequence'] = passo_seq.loc[linhas]
+    return resumo, contagens, irregulares
+
+
+#%% Diagnosticos (5.1c)
+
+# LI-7500DS, coluna 'Diagnostic Value' (manual LI-COR, "Gas analyzer
+# diagnostics"): bits 0-3 = intensidade do sinal (valor x 6,67 = %);
+# bits 4-7 = 1 quando OK.
+BITS_DIAG_7500 = {4: 'Sync', 5: 'PLL', 6: 'Detector', 7: 'Chopper'}
+
+# LI-7500DS, coluna 'DS Diagnostic Value': cada bit = 1 indica problema.
+# (bits 0, 1, 2, 5 e 6 sao 'no operation', sempre 0)
+BITS_DS_DIAG = {
+    3: ('DIRT', 'Sinal de CO2 < 80 (janela suja)'),
+    4: ('PRESSURESENSOR', 'Falha no sensor de pressao'),
+    7: ('CALIBRATING', 'Em calibracao'),
+    8: ('DETECTORTEMP', 'Temperatura do detector fora da faixa'),
+    9: ('CHOPPERTEMP', 'Temperatura do chopper fora da faixa'),
+    10: ('DETECTORTECLIMIT', 'Limite do resfriador do detector'),
+    11: ('CHOPPERTECLIMIT', 'Limite do resfriador do chopper'),
+    12: ('CHOPPERUNLOCKED', 'Motor do chopper parado ou fora de controle'),
+    13: ('TECDRVFAILED', 'Driver do resfriador desarmou'),
+    14: ('NOSIGNAL', 'Sinal de CO2 < 50'),
+    15: ('NOTREADY', 'Nao pronto (aquecimento)'),
+}
+
+
+def decodificar_diag_7500(valor):
+    """Separa o 'Diagnostic Value' em sinal (%) e nos 4 bits de estado."""
+    valor = int(valor)
+    linha = {'Diagnostic Value': valor,
+             'binario': format(valor, '08b'),
+             'sinal_pelos_bits_0a3_%': round((valor & 0b1111) * 6.67, 1)}
+    for bit, nome in BITS_DIAG_7500.items():
+        linha[nome] = 'OK' if (valor >> bit) & 1 else 'PROBLEMA'
+    return linha
+
+
+def analisar_diagnosticos(df):
+    """Resumo dos diagnosticos de um arquivo.
+
+    Retorna (resumo, diag_7500, ds_bits, contagens):
+      resumo     - tabela item / valor
+      diag_7500  - cada valor distinto de 'Diagnostic Value', decodificado
+      ds_bits    - registros com cada bit de 'DS Diagnostic Value' = 1
+      contagens  - valores distintos de 'Diagnostic Value 2' e
+                   'Anemometer Diagnostics'
+    """
+    n = len(df)
+
+    # Diagnostic Value (LI-7500DS)
+    cont = df['Diagnostic Value'].value_counts().sort_index()
+    diag_7500 = pd.DataFrame([decodificar_diag_7500(v) for v in cont.index])
+    diag_7500['n_registros'] = cont.values
+    estado_ok = (df['Diagnostic Value'] & 0b11110000) == 0b11110000
+
+    # DS Diagnostic Value: quantos registros com cada bit ligado
+    ds = df['DS Diagnostic Value'].astype(int)
+    ds_bits = pd.DataFrame([
+        {'bit': b, 'nome': nome, 'significado_quando_1': desc,
+         'n_registros_com_bit_1': int(((ds // 2**b) % 2).sum())}
+        for b, (nome, desc) in BITS_DS_DIAG.items()])
+
+    # Outros diagnosticos
+    contagens = pd.concat([
+        df[col].value_counts().sort_index().rename_axis('valor')
+          .reset_index(name='n_registros').assign(coluna=col)
+        for col in ['Diagnostic Value 2', 'Anemometer Diagnostics']
+    ], ignore_index=True)[['coluna', 'valor', 'n_registros']]
+
+    # Intensidade do sinal do IRGA
+    sinal = df['CO2 Signal Strength']
+    resumo = pd.DataFrame([
+        ('Registros no arquivo', n),
+        ('Diagnostic Value: registros com Sync, PLL, Detector e Chopper OK',
+         int(estado_ok.sum())),
+        ('Diagnostic Value: registros com algum desses bits em problema',
+         int((~estado_ok).sum())),
+        ('DS Diagnostic Value: registros diferentes de 0', int((ds != 0).sum())),
+        ('Anemometer Diagnostics: registros diferentes de 0 (0 = OK)',
+         int((df['Anemometer Diagnostics'] != 0).sum())),
+        ('CO2 Signal Strength minimo (%)', round(sinal.min(), 2)),
+        ('CO2 Signal Strength percentil 5 (%)', round(sinal.quantile(0.05), 2)),
+        ('CO2 Signal Strength mediana (%)', round(sinal.median(), 2)),
+        ('CO2 Signal Strength media (%)', round(sinal.mean(), 2)),
+        ('CO2 Signal Strength maximo (%)', round(sinal.max(), 2)),
+        ('CO2 Signal Strength: registros < 80 (janela suja, LI-COR)',
+         int((sinal < 80).sum())),
+        ('CO2 Signal Strength: registros < 50 (sem sinal, LI-COR)',
+         int((sinal < 50).sum())),
+    ], columns=['item', 'valor'], dtype=object)
+
+    # Valores -9999 (codigo de dado ausente) em cada coluna numerica
+    numericas = df.select_dtypes('number').columns
+    ausentes = (df[numericas] == -9999).sum()
+    ausentes = ausentes[ausentes > 0]
+    extra = pd.DataFrame(
+        [(f'Registros com -9999 (dado ausente) em {c}', int(v))
+         for c, v in ausentes.items()] or
+        [('Registros com -9999 (dado ausente) em alguma coluna', 0)],
+        columns=['item', 'valor'], dtype=object)
+    resumo = pd.concat([resumo, extra], ignore_index=True)
+    resumo['valor'] = resumo['valor'].astype(object)
+    return resumo, diag_7500, ds_bits, contagens
+
+
+#%% Estatisticas basicas (5.1d)
+
+# Variaveis que entram no calculo dos fluxos
+VARIAVEIS_FLUXO = ['U (m/s)', 'V (m/s)', 'W (m/s)', 'T (C)',
+                   'H2O (mmol/mol)', 'Pressure (kPa)']
+
+
+def estatisticas_basicas(df, colunas=VARIAVEIS_FLUXO, ausente=-9999):
+    """Minimo, media, maximo e desvio padrao de cada coluna.
+
+    Os valores iguais a `ausente` (-9999) sao IGNORADOS so neste calculo;
+    o DataFrame original nao e alterado.
+    """
+    linhas = []
+    for col in colunas:
+        x = df[col]
+        n_ausente = int((x == ausente).sum())
+        x = x[x != ausente]
+        linhas.append({
+            'variavel': col,
+            'grupo': DESCRICAO_COLUNAS.get(col, ('',))[0],
+            'n_validos': int(x.notna().sum()),
+            'n_ausentes_-9999': n_ausente,
+            'minimo': x.min(),
+            'media': x.mean(),
+            'maximo': x.max(),
+            'desvio_padrao': x.std(),
+        })
+    return pd.DataFrame(linhas)
+
+
+def colunas_numericas(df):
+    """Todas as colunas numericas do .asc (exclui Date, Time e as colunas
+    de datetime criadas no Python)."""
+    return list(df.select_dtypes('number').columns)
+
+
+#%% Grafico das series de 10 Hz (5.1e)
+
+# Rotulos (em ingles) e cores das series de 10 Hz
+ROTULOS_10HZ = {
+    'U (m/s)': 'u (m s$^{-1}$)',
+    'V (m/s)': 'v (m s$^{-1}$)',
+    'W (m/s)': 'w (m s$^{-1}$)',
+    'T (C)': 'Sonic T (°C)',
+    'H2O (mmol/mol)': 'H$_2$O (mmol mol$^{-1}$)',
+}
+CORES_10HZ = {
+    'U (m/s)': '#0072B2',
+    'V (m/s)': '#56B4E9',
+    'W (m/s)': '#009E73',
+    'T (C)': '#D55E00',
+    'H2O (mmol/mol)': '#CC79A7',
+}
+
+
+def plot_series_10hz(df, titulo, arquivo=None, colunas=None, rotulos=None,
+                     cores=None, ausente=-9999):
+    """Series de 10 Hz de um arquivo, uma variavel por painel, no horario
+    local. Os valores -9999 ficam de fora (aparecem como falha na linha).
+    A linha tracejada cinza e a media dos 30 min (ignorando os -9999)."""
+    import matplotlib.pyplot as plt
+    import matplotlib.dates as mdates
+
+    colunas = colunas or list(ROTULOS_10HZ)
+    rotulos = rotulos or ROTULOS_10HZ
+    cores = cores or CORES_10HZ
+    tempo = df['datetime_local']
+
+    fig, eixos = plt.subplots(len(colunas), 1, figsize=(10, 1.9 * len(colunas)),
+                              sharex=True)
+    for ax, col in zip(eixos, colunas):
+        y = df[col].where(df[col] != ausente)
+        ax.plot(tempo, y, color=cores.get(col, 'k'), lw=0.4)
+        ax.axhline(y.mean(), color='0.35', lw=1, ls='--')
+        ax.set_ylabel(rotulos.get(col, col))
+        ax.grid(alpha=0.3)
+        ax.margins(x=0)
+
+    fmt = mdates.DateFormatter('%H:%M', tz=tempo.dt.tz)
+    eixos[-1].xaxis.set_major_formatter(fmt)
+    eixos[-1].xaxis.set_major_locator(mdates.MinuteLocator(byminute=range(0, 60, 5),
+                                                           tz=tempo.dt.tz))
+    eixos[-1].set_xlabel('Local time (UTC-4)')
+    eixos[0].set_title(titulo, loc='left')
+    eixos[0].plot([], [], color='0.35', lw=1, ls='--', label='30-min mean')
+    eixos[0].legend(loc='upper right', frameon=False)
+    fig.align_ylabels(eixos)
+    fig.tight_layout()
+    if arquivo is not None:
+        fig.savefig(arquivo, dpi=200, bbox_inches='tight')
+        print('Figura salva em:', arquivo)
+    return fig
+
+
+#%% Controle de qualidade - 5.2a Dado ausente (-9999)
+
+def _blocos_de_falha(mascara):
+    """Para uma serie booleana (True = falha), devolve uma lista de
+    (posicao_inicio, posicao_fim, n_registros) de cada bloco seguido."""
+    import numpy as np
+    m = np.asarray(mascara, dtype=bool)
+    if not m.any():
+        return []
+    borda = np.diff(np.concatenate([[0], m.astype(int), [0]]))
+    inicios = np.where(borda == 1)[0]
+    fins = np.where(borda == -1)[0] - 1
+    return [(int(i), int(f), int(f - i + 1)) for i, f in zip(inicios, fins)]
+
+
+def tratar_ausentes(df, colunas=VARIAVEIS_FLUXO, ausente=-9999):
+    """5.2a - Dado ausente (Sabbatini et al., 2018, Step 1).
+
+    Em todas as colunas numericas, troca `ausente` (-9999) por NaN.
+    A interpolacao das falhas curtas e feita so no fim da 5.2 (5.2f),
+    depois de todas as remocoes, como no artigo.
+
+    O DataFrame original NAO e alterado: devolve uma copia.
+
+    Retorna (df_qc, resumo, blocos):
+      resumo - por coluna de `colunas`: -9999 encontrados, falhas, NaN
+      blocos - cada falha encontrada: coluna, inicio, fim, n registros
+    """
+    df_qc = df.copy()
+    numericas = df_qc.select_dtypes('number').columns
+    n_ausente = (df_qc[numericas] == ausente).sum()
+    df_qc[numericas] = df_qc[numericas].mask(df_qc[numericas] == ausente)
+
+    linhas_resumo, linhas_blocos = [], []
+    for col in colunas:
+        blocos = _blocos_de_falha(df_qc[col].isna())
+        for i, f, n in blocos:
+            linhas_blocos.append({
+                'coluna': col,
+                'inicio_local': str(df_qc['datetime_local'].iloc[i]),
+                'fim_local': str(df_qc['datetime_local'].iloc[f]),
+                'n_registros': n,
+            })
+        linhas_resumo.append({
+            'coluna': col,
+            'n_registros': len(df_qc),
+            'n_-9999_encontrados': int(n_ausente[col]),
+            'n_falhas_(blocos)': len(blocos),
+            'n_NaN': int(df_qc[col].isna().sum()),
+            'percentual_NaN': round(100 * df_qc[col].isna().mean(), 3),
+            'maior_falha_(registros)': max((b[2] for b in blocos), default=0),
+        })
+    resumo = pd.DataFrame(linhas_resumo)
+    blocos = pd.DataFrame(linhas_blocos, columns=['coluna', 'inicio_local',
+                                                  'fim_local', 'n_registros'])
+    return df_qc, resumo, blocos
+
+
+def flag_por_percentual(percentual):
+    """Flag da Tabela 2 de Sabbatini et al. (2018):
+    <= 1% -> 0; 1-3% -> 1; > 3% -> 2."""
+    if percentual <= 1:
+        return 0
+    if percentual <= 3:
+        return 1
+    return 2
+
+
+def interpolar_falhas_curtas(df_qc, colunas=VARIAVEIS_FLUXO, max_interp=2):
+    """5.2f - Preenche por interpolacao linear as falhas com ate
+    `max_interp` registros seguidos (o artigo interpola falhas com menos de
+    3 registros); falhas maiores continuam NaN. Feita DEPOIS de todas as
+    remocoes da 5.2 (ausentes, limites e picos).
+
+    Retorna (df_qc_novo, resumo, blocos).
+    """
+    df_novo = df_qc.copy()
+    linhas_resumo, linhas_blocos = [], []
+    for col in colunas:
+        blocos = _blocos_de_falha(df_novo[col].isna())
+        curtas = [b for b in blocos if b[2] <= max_interp]
+        if curtas:
+            interpolada = df_novo[col].interpolate(method='linear',
+                                                   limit_area='inside')
+            j = df_novo.columns.get_loc(col)
+            for i, f, _ in curtas:
+                df_novo.iloc[i:f + 1, j] = interpolada.iloc[i:f + 1]
+        for i, f, n in blocos:
+            linhas_blocos.append({
+                'coluna': col,
+                'inicio_local': str(df_novo['datetime_local'].iloc[i]),
+                'fim_local': str(df_novo['datetime_local'].iloc[f]),
+                'n_registros': n,
+                'tratamento': 'interpolado' if n <= max_interp else 'mantido NaN',
+            })
+        linhas_resumo.append({
+            'coluna': col,
+            'n_falhas_(blocos)': len(blocos),
+            'n_interpolados': sum(b[2] for b in curtas),
+            'n_NaN_restantes': int(df_novo[col].isna().sum()),
+            'percentual_NaN_restante': round(100 * df_novo[col].isna().mean(), 3),
+        })
+    resumo = pd.DataFrame(linhas_resumo)
+    blocos = pd.DataFrame(linhas_blocos, columns=['coluna', 'inicio_local',
+                                                  'fim_local', 'n_registros',
+                                                  'tratamento'])
+    return df_novo, resumo, blocos
+
+
+#%% Controle de qualidade - 5.2b Diagnosticos e sinal do IRGA (so flags)
+
+def flags_diagnostico(df_qc, limites_sinal=(90, 75)):
+    """5.2b - Flags do intervalo (Sabbatini et al., 2018, Step 1.7).
+
+    NENHUM registro e removido; so sao geradas duas flags para os 30 min:
+
+    flag_diagnostico : 2 se algum diagnostico indicar erro, senao 0
+        - LI-7500DS 'Diagnostic Value': algum dos bits Sync, PLL, Detector
+          ou Chopper = 0
+        - LI-7500DS 'DS Diagnostic Value': algum bit de problema = 1
+          (exceto o bit 3, DIRT, que so repete o aviso de sinal < 80 e
+          ja e tratado pela flag de sinal)
+        - Sonico 'Anemometer Diagnostics' diferente de 0 (os NaN vindos de
+          -9999 sao dado ausente, contados na completude, nao erro)
+    flag_sinal : sinal medio do IRGA > 90% -> 0; 75-90% -> 1; < 75% -> 2
+
+    Retorna (flags, resumo): dicionario com as flags e tabela item / valor.
+    """
+    lim_bom, lim_ruim = limites_sinal
+
+    diag = df_qc['Diagnostic Value'].dropna().astype(int)
+    erro_7500 = int(((diag & 0b11110000) != 0b11110000).sum())
+
+    ds = df_qc['DS Diagnostic Value'].dropna().astype(int)
+    mascara_ds = sum(2**b for b in BITS_DS_DIAG if b != 3)
+    erro_ds = int(((ds & mascara_ds) != 0).sum())
+
+    anem = df_qc['Anemometer Diagnostics'].dropna()
+    erro_sonico = int((anem != 0).sum())
+
+    n_erros = erro_7500 + erro_ds + erro_sonico
+    flag_diag = 2 if n_erros > 0 else 0
+
+    sinal = df_qc['CO2 Signal Strength'].mean()
+    if sinal > lim_bom:
+        flag_sinal = 0
+    elif sinal >= lim_ruim:
+        flag_sinal = 1
+    else:
+        flag_sinal = 2
+
+    flags = {'flag_diagnostico': flag_diag, 'flag_sinal_irga': flag_sinal,
+             'sinal_irga_medio_%': round(sinal, 2)}
+    resumo = pd.DataFrame([
+        ('Registros com erro no Diagnostic Value (LI-7500DS)', erro_7500),
+        ('Registros com erro no DS Diagnostic Value (LI-7500DS, sem o bit DIRT)', erro_ds),
+        ('Registros com erro no Anemometer Diagnostics (sonico)', erro_sonico),
+        ('flag_diagnostico (0 = sem erro; 2 = algum erro)', flag_diag),
+        ('Sinal medio do IRGA no intervalo (%)', round(sinal, 2)),
+        ('Sinal minimo do IRGA no intervalo (%)', round(df_qc['CO2 Signal Strength'].min(), 2)),
+        (f'flag_sinal_irga (0: > {lim_bom}%; 1: {lim_ruim}-{lim_bom}%; 2: < {lim_ruim}%)', flag_sinal),
+        ('Registros removidos nesta etapa', 0),
+    ], columns=['item', 'valor'], dtype=object)
+    return flags, resumo
+
+
+#%% Controle de qualidade - 5.2c Limites absolutos
+
+# Faixas fisicas (Sabbatini et al., 2018, Step 1.2)
+LIMITES_ABSOLUTOS = {
+    'U (m/s)': (-30, 30),
+    'V (m/s)': (-30, 30),
+    'W (m/s)': (-10, 10),
+    'T (C)': (-25, 50),
+    'H2O (mmol/mol)': (0, 140),
+}
+
+
+def aplicar_limites_absolutos(df_qc, limites=LIMITES_ABSOLUTOS):
+    """5.2c - Valores fora das faixas fisicas viram NaN.
+
+    Flag de cada variavel pela Tabela 2 do artigo (% removido:
+    <= 1% -> 0; 1-3% -> 1; > 3% -> 2); a flag do intervalo e a maior delas.
+
+    Retorna (df_qc_novo, resumo, flag_intervalo).
+    """
+    df_novo = df_qc.copy()
+    linhas = []
+    for col, (minimo, maximo) in limites.items():
+        x = df_novo[col]
+        abaixo = x < minimo
+        acima = x > maximo
+        fora = abaixo | acima
+        df_novo[col] = x.mask(fora)
+        pct = 100 * fora.sum() / len(x)
+        linhas.append({
+            'variavel': col,
+            'limite_inferior': minimo,
+            'limite_superior': maximo,
+            'minimo_encontrado': x.min(),
+            'maximo_encontrado': x.max(),
+            'n_abaixo': int(abaixo.sum()),
+            'n_acima': int(acima.sum()),
+            'n_removidos': int(fora.sum()),
+            'percentual_removido': round(pct, 3),
+            'flag': flag_por_percentual(pct),
+        })
+    resumo = pd.DataFrame(linhas)
+    return df_novo, resumo, int(resumo['flag'].max())
+
+
+#%% Controle de qualidade - 5.2d Remocao de picos (despiking por MAD)
+
+VARIAVEIS_DESPIKING = ['U (m/s)', 'V (m/s)', 'W (m/s)', 'T (C)',
+                       'H2O (mmol/mol)']
+
+
+def remover_picos_mad(df_qc, colunas=VARIAVEIS_DESPIKING, h=7):
+    """5.2d - Despiking pela mediana e MAD (Sabbatini et al., 2018,
+    Step 1.3; Mauder et al., 2013), na janela do intervalo (30 min):
+
+        MAD = mediana(|x - mediana(x)|)
+        pico: x fora de  mediana +- h * MAD / 0,6745     (h = 7)
+
+    Os picos viram NaN. Flag de cada variavel pela Tabela 2 do artigo
+    (% removido); a flag do intervalo e a maior delas.
+
+    Retorna (df_qc_novo, resumo, picos, flag_intervalo):
+      picos - DataFrame True/False marcando os registros removidos
+    """
+    df_novo = df_qc.copy()
+    picos = pd.DataFrame(False, index=df_qc.index, columns=colunas)
+    linhas = []
+    for col in colunas:
+        x = df_novo[col]
+        mediana = x.median()
+        mad = (x - mediana).abs().median()
+        largura = h * mad / 0.6745
+        inferior, superior = mediana - largura, mediana + largura
+        pico = (x < inferior) | (x > superior)
+        df_novo[col] = x.mask(pico)
+        picos[col] = pico
+        validos = x.notna().sum()
+        pct = 100 * pico.sum() / len(x)
+        linhas.append({
+            'variavel': col,
+            'n_validos_antes': int(validos),
+            'mediana': mediana,
+            'MAD': mad,
+            'desvio_padrao_robusto_(MAD/0.6745)': mad / 0.6745,
+            'limite_inferior': inferior,
+            'limite_superior': superior,
+            'minimo_encontrado': x.min(),
+            'maximo_encontrado': x.max(),
+            'n_picos_removidos': int(pico.sum()),
+            'percentual_removido': round(pct, 3),
+            'flag': flag_por_percentual(pct),
+        })
+    resumo = pd.DataFrame(linhas)
+    return df_novo, resumo, picos, int(resumo['flag'].max())
+
+
+def plot_despiking(df_antes, resumo, picos, titulo, arquivo=None,
+                   rotulos=None, cores=None):
+    """Series de 10 Hz com as faixas do despiking (linhas tracejadas
+    vermelhas) e os registros removidos como pico (x vermelho)."""
+    import matplotlib.pyplot as plt
+    import matplotlib.dates as mdates
+
+    rotulos = rotulos or ROTULOS_10HZ
+    cores = cores or CORES_10HZ
+    tempo = df_antes['datetime_local']
+    colunas = list(resumo['variavel'])
+
+    fig, eixos = plt.subplots(len(colunas), 1,
+                              figsize=(10, 1.9 * len(colunas)), sharex=True)
+    for ax, (_, lin) in zip(eixos, resumo.iterrows()):
+        col = lin['variavel']
+        ax.plot(tempo, df_antes[col], color=cores.get(col, 'k'), lw=0.4)
+        for lim in (lin['limite_inferior'], lin['limite_superior']):
+            ax.axhline(lim, color='#D55E00', lw=1, ls='--')
+        if picos[col].any():
+            ax.plot(tempo[picos[col]], df_antes.loc[picos[col], col], 'x',
+                    color='#D55E00', ms=5)
+        ax.set_ylabel(rotulos.get(col, col))
+        ax.grid(alpha=0.3)
+        ax.margins(x=0)
+        ax.text(0.995, 0.10, f"spikes removed: {lin['n_picos_removidos']}",
+                transform=ax.transAxes, ha='right', va='bottom', fontsize=9,
+                bbox=dict(facecolor='white', edgecolor='none', pad=1))
+
+    fmt = mdates.DateFormatter('%H:%M', tz=tempo.dt.tz)
+    eixos[-1].xaxis.set_major_formatter(fmt)
+    eixos[-1].xaxis.set_major_locator(
+        mdates.MinuteLocator(byminute=range(0, 60, 5), tz=tempo.dt.tz))
+    eixos[-1].set_xlabel('Local time (UTC-4)')
+    eixos[0].set_title(titulo, loc='left')
+    eixos[0].plot([], [], color='#D55E00', lw=1, ls='--',
+                  label='Spike limits: median $\\pm$ 7 MAD/0.6745')
+    eixos[0].plot([], [], 'x', color='#D55E00', label='Removed as spike')
+    eixos[0].legend(loc='upper right', frameon=False, fontsize=9, ncol=2)
+    fig.align_ylabels(eixos)
+    fig.tight_layout()
+    if arquivo is not None:
+        fig.savefig(arquivo, dpi=200, bbox_inches='tight')
+        print('Figura salva em:', arquivo)
+    return fig
+
+
+#%% Controle de qualidade - 5.2e Completude do intervalo e balanco do QC
+
+def completude_e_balanco(df_qc, ausentes_resumo, limites_resumo,
+                         picos_resumo, n_esperado=18000,
+                         colunas=VARIAVEIS_DESPIKING):
+    """5.2e - Flag de completude (Sabbatini et al., 2018, Step 1.1) e
+    balanco do controle de qualidade.
+
+    Completude: registros ORIGINALMENTE ausentes (linhas que faltam no
+    arquivo + valores -9999) em relacao aos `n_esperado` (18000 = 30 min a
+    10 Hz). Usa a variavel com mais ausentes. Flag: <= 1% -> 0; 1-3% -> 1;
+    > 3% -> 2.
+
+    Balanco: para cada variavel, quantos registros sairam por cada motivo
+    e quantos sobraram validos (antes da interpolacao da 5.2f).
+
+    Retorna (flag, balanco).
+    """
+    n_linhas = len(df_qc)
+    aus = ausentes_resumo.set_index('coluna')['n_-9999_encontrados']
+    lim = limites_resumo.set_index('variavel')['n_removidos']
+    pic = picos_resumo.set_index('variavel')['n_picos_removidos']
+
+    linhas = []
+    for col in colunas:
+        faltando_no_arquivo = n_esperado - n_linhas
+        ausentes = int(aus.get(col, 0))
+        orig = faltando_no_arquivo + ausentes
+        validos = int(df_qc[col].notna().sum())
+        linhas.append({
+            'variavel': col,
+            'n_esperado_(30min_x_10Hz)': n_esperado,
+            'n_linhas_no_arquivo': n_linhas,
+            'n_ausentes_-9999': ausentes,
+            'n_originalmente_ausentes': orig,
+            'percentual_originalmente_ausente': round(100 * orig / n_esperado, 3),
+            'n_removidos_limites': int(lim.get(col, 0)),
+            'n_removidos_picos': int(pic.get(col, 0)),
+            'n_validos_apos_QC': validos,
+            'percentual_valido_apos_QC': round(100 * validos / n_esperado, 3),
+        })
+    balanco = pd.DataFrame(linhas)
+    pct_max = balanco['percentual_originalmente_ausente'].max()
+    return flag_por_percentual(pct_max), balanco

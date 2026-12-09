@@ -1,0 +1,257 @@
+# -*- coding: utf-8 -*-
+"""
+Etapa 5 - Dados brutos de 10 Hz (.asc): periodo CHUVOSO (04 a 09/03/2026)
+
+Subetapas (podem mudar ao longo do trabalho)
+  5.1 Leitura e conferencia de um arquivo
+      5.1a Leitura de todas as colunas (+ 3 tabelas CSV)   <- feita
+      5.1b Regularidade e horario                          <- feita
+      5.1c Diagnosticos                                    <- feita
+      5.1d Estatisticas basicas                            <- feita
+      5.1e Grafico das series de 10 Hz                     <- feita
+  5.2 Controle de qualidade do 10 Hz (Sabbatini et al., 2018, Step 1)
+      5.2a Dado ausente: -9999 -> NaN                      <- feita
+      5.2b Diagnosticos e sinal do IRGA (so flags, sem remover dados)  <- feita
+      5.2c Limites absolutos                               <- feita
+      5.2d Remocao de picos (MAD, h = 7)                   <- feita
+      5.2e Flag de completude do intervalo (1% / 3%)      <- feita
+      5.2f Interpolacao das falhas com menos de 3 registros   <- feita
+           (depois de
+           todas as remocoes, como no artigo)
+
+Rode celula por celula (#%%) no Spyder ou no VS Code.
+"""
+
+#%% 0. Bibliotecas e configuracoes
+
+import sys
+import time
+from pathlib import Path
+
+import pandas as pd
+
+# permite importar config.py e funcoes_asc.py da pasta scripts/
+try:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+except NameError:
+    sys.path.insert(0, str(Path.cwd()))
+
+from config import PASTA_ASC, pasta_saida_asc
+from funcoes_asc import (ler_asc, tabela_colunas, checar_regularidade,
+                         analisar_diagnosticos, estatisticas_basicas,
+                         colunas_numericas, plot_series_10hz,
+                         tratar_ausentes, flags_diagnostico,
+                         aplicar_limites_absolutos, interpolar_falhas_curtas,
+                         remover_picos_mad, plot_despiking,
+                         completude_e_balanco)
+
+PERIODO = 'CHUVOSO'
+
+pd.set_option('display.width', 160)
+pd.set_option('display.max_columns', 40)
+pd.set_option('display.max_rows', 60)
+
+#%% 5.1a Leitura de um arquivo (todas as colunas)
+
+arquivos = sorted(PASTA_ASC[PERIODO].glob('*.asc'))
+print('Arquivos .asc na pasta:', len(arquivos))
+
+arquivo = PASTA_ASC[PERIODO] / '2026-03-04T140000_smart3-00278.asc'
+
+inicio = time.perf_counter()
+df, cabecalho = ler_asc(arquivo)
+duracao = time.perf_counter() - inicio
+
+print(f'\nArquivo: {arquivo.name}')
+print(f'Tempo de leitura: {duracao:.2f} s')
+print(f'Registros: {len(df)}   Colunas: {df.shape[1]} '
+      f'({df.shape[1] - 2} originais + datetime_utc e datetime_local)')
+
+print('\nCabecalho do instrumento:')
+for chave, valor in cabecalho.items():
+    print(f'  {chave:18s} {valor}')
+
+print('\nColunas:')
+print(tabela_colunas(df).to_string())
+
+print('\nPrimeiras linhas:')
+print(df.head().to_string())
+
+#%% 5.1a Salvar o resultado em tabelas CSV
+
+PASTA_TAB = pasta_saida_asc(PERIODO, 'tabelas')
+
+# 1) Colunas do arquivo: grupo, descricao, unidade, uso na atividade
+colunas = tabela_colunas(df)
+colunas['primeiro_valor'] = colunas['primeiro_valor'].astype(str)
+colunas.to_csv(PASTA_TAB / '01_colunas_arquivo_asc.csv', encoding='utf-8-sig')
+
+# 2) Cabecalho do instrumento + resumo da leitura
+resumo = dict(cabecalho)
+resumo.update({
+    'Arquivo': arquivo.name,
+    'Registros': len(df),
+    'Colunas originais': df.shape[1] - 2,
+    'Inicio (UTC)': str(df['datetime_utc'].iloc[0]),
+    'Fim (UTC)': str(df['datetime_utc'].iloc[-1]),
+    'Inicio (local)': str(df['datetime_local'].iloc[0]),
+    'Fim (local)': str(df['datetime_local'].iloc[-1]),
+    'Tempo de leitura (s)': round(duracao, 3),
+})
+(pd.Series(resumo, name='valor').rename_axis('item')
+   .to_csv(PASTA_TAB / '02_cabecalho_e_resumo_leitura.csv', encoding='utf-8-sig'))
+
+# 3) Primeiras 20 linhas do arquivo, com todas as colunas
+df.head(20).to_csv(PASTA_TAB / '03_primeiras_linhas_asc.csv', index=False,
+                   encoding='utf-8-sig')
+
+print('Tabelas salvas em:', PASTA_TAB)
+
+#%% 5.1b Regularidade e horario
+
+regularidade, passos, irregulares = checar_regularidade(df, arquivo)
+
+print(regularidade.to_string(index=False))
+print('\nPassos encontrados:')
+print(passos.to_string(index=False))
+
+regularidade.to_csv(PASTA_TAB / '04_regularidade_horario.csv', index=False,
+                    encoding='utf-8-sig')
+passos.to_csv(PASTA_TAB / '05_passos_tempo_e_sequencia.csv', index=False,
+              encoding='utf-8-sig')
+irregulares.to_csv(PASTA_TAB / '06_linhas_com_passo_irregular.csv',
+                   index=False, encoding='utf-8-sig')
+print('\nTabelas salvas em:', PASTA_TAB)
+
+#%% 5.1c Diagnosticos
+
+diag_resumo, diag_7500, diag_ds, diag_outros = analisar_diagnosticos(df)
+
+print(diag_resumo.to_string(index=False))
+print('\nDiagnostic Value decodificado:')
+print(diag_7500.to_string(index=False))
+print('\nDS Diagnostic Value (registros com cada bit = 1):')
+print(diag_ds.to_string(index=False))
+print('\nDiagnostic Value 2 e Anemometer Diagnostics:')
+print(diag_outros.to_string(index=False))
+
+diag_resumo.to_csv(PASTA_TAB / '07_diagnosticos_resumo.csv', index=False,
+                   encoding='utf-8-sig')
+diag_7500.to_csv(PASTA_TAB / '08_diagnostic_value_decodificado.csv',
+                 index=False, encoding='utf-8-sig')
+diag_ds.to_csv(PASTA_TAB / '09_ds_diagnostic_value_bits.csv', index=False,
+               encoding='utf-8-sig')
+diag_outros.to_csv(PASTA_TAB / '10_diagnostic_value2_e_anemometro.csv',
+                   index=False, encoding='utf-8-sig')
+print('\nTabelas salvas em:', PASTA_TAB)
+
+#%% 5.1d Estatisticas basicas (os -9999 sao ignorados so neste calculo)
+
+estat = estatisticas_basicas(df)
+print(estat.round(4).to_string(index=False))
+
+estat.round(4).to_csv(PASTA_TAB / '11_estatisticas_basicas.csv', index=False,
+                      encoding='utf-8-sig')
+
+# Registro: as mesmas estatisticas para TODAS as colunas numericas
+estat_todas = estatisticas_basicas(df, colunas=colunas_numericas(df))
+print('\nTodas as colunas numericas:')
+print(estat_todas.round(4).to_string(index=False))
+estat_todas.round(4).to_csv(PASTA_TAB / '12_estatisticas_todas_colunas.csv',
+                            index=False, encoding='utf-8-sig')
+print('\nTabela salva em:', PASTA_TAB)
+
+#%% 5.1e Grafico das series de 10 Hz (u, v, w, T sonica, H2O)
+
+PASTA_FIG = pasta_saida_asc(PERIODO, 'figuras')
+
+inicio_local = df['datetime_local'].iloc[0]
+titulo = (f"Raw 10 Hz data - Wet season, {inicio_local:%b %d, %Y}, "
+          f"{inicio_local:%H:%M}-{inicio_local + pd.Timedelta(minutes=30):%H:%M} local")
+fig = plot_series_10hz(df, titulo,
+                       arquivo=PASTA_FIG / '01_series_10hz_arquivo_exemplo.png')
+
+#%% 5.2a Dado ausente: -9999 -> NaN (a interpolacao fica para a 5.2f)
+# df    = dado original (nao e alterado)
+# df_qc = copia que vai passando pelas etapas do controle de qualidade
+
+df_qc, ausentes_resumo, ausentes_blocos = tratar_ausentes(df)
+
+print(ausentes_resumo.to_string(index=False))
+print('\nFalhas encontradas:')
+print(ausentes_blocos.to_string(index=False) if len(ausentes_blocos)
+      else '  nenhuma')
+n_ausentes_original = int(ausentes_resumo['n_NaN'].max())   # usado na 5.2e
+
+ausentes_resumo.to_csv(PASTA_TAB / '13_qc_5.2a_dados_ausentes_resumo.csv',
+                       index=False, encoding='utf-8-sig')
+ausentes_blocos.to_csv(PASTA_TAB / '14_qc_5.2a_falhas_encontradas.csv',
+                       index=False, encoding='utf-8-sig')
+print('\nTabelas salvas em:', PASTA_TAB)
+
+#%% 5.2b Diagnosticos e sinal do IRGA -> flags do intervalo (nada e removido)
+
+flags_qc = {}                      # flags do intervalo, preenchidas na 5.2
+flags_5_2b, diag_flags_resumo = flags_diagnostico(df_qc)
+flags_qc.update(flags_5_2b)
+
+print(diag_flags_resumo.to_string(index=False))
+diag_flags_resumo.to_csv(PASTA_TAB / '15_qc_5.2b_flags_diagnostico_sinal.csv',
+                         index=False, encoding='utf-8-sig')
+print('\nTabela salva em:', PASTA_TAB)
+
+#%% 5.2c Limites absolutos (valores fora das faixas fisicas -> NaN)
+
+df_qc, limites_resumo, flags_qc['flag_limites'] = aplicar_limites_absolutos(df_qc)
+
+print(limites_resumo.to_string(index=False))
+print('\nflag_limites do intervalo:', flags_qc['flag_limites'])
+limites_resumo.to_csv(PASTA_TAB / '16_qc_5.2c_limites_absolutos.csv',
+                      index=False, encoding='utf-8-sig')
+print('Tabela salva em:', PASTA_TAB)
+
+#%% 5.2d Remocao de picos (despiking por mediana e MAD, h = 7)
+
+df_antes_picos = df_qc.copy()
+df_qc, picos_resumo, picos, flags_qc['flag_picos'] = remover_picos_mad(df_qc)
+
+print(picos_resumo.round(4).to_string(index=False))
+print('\nflag_picos do intervalo:', flags_qc['flag_picos'])
+picos_resumo.round(4).to_csv(PASTA_TAB / '17_qc_5.2d_despiking_mad.csv',
+                             index=False, encoding='utf-8-sig')
+
+titulo = (f"Despiking (median $\\pm$ 7 MAD/0.6745) - Wet season, "
+          f"{inicio_local:%b %d, %Y}, {inicio_local:%H:%M}-"
+          f"{inicio_local + pd.Timedelta(minutes=30):%H:%M} local")
+fig = plot_despiking(df_antes_picos, picos_resumo, picos, titulo,
+                     arquivo=PASTA_FIG / '02_despiking_arquivo_exemplo.png')
+
+#%% 5.2e Completude do intervalo (flag) e balanco do controle de qualidade
+
+flags_qc['flag_completude'], balanco_qc = completude_e_balanco(
+    df_qc, ausentes_resumo, limites_resumo, picos_resumo)
+
+print(balanco_qc.to_string(index=False))
+print('\nflag_completude do intervalo:', flags_qc['flag_completude'])
+print('Flags acumuladas:', flags_qc)
+balanco_qc.to_csv(PASTA_TAB / '18_qc_5.2e_completude_e_balanco.csv',
+                  index=False, encoding='utf-8-sig')
+print('Tabela salva em:', PASTA_TAB)
+
+#%% 5.2f Interpolacao das falhas com menos de 3 registros seguidos
+# Feita depois de todas as remocoes (ausentes, limites e picos), como no
+# artigo. Falhas com 3 ou mais registros continuam NaN.
+
+df_qc, interp_resumo, interp_blocos = interpolar_falhas_curtas(df_qc)
+
+print(interp_resumo.to_string(index=False))
+print('\nFalhas apos o controle de qualidade:')
+print(interp_blocos.to_string(index=False) if len(interp_blocos)
+      else '  nenhuma')
+
+interp_resumo.to_csv(PASTA_TAB / '19_qc_5.2f_interpolacao_resumo.csv',
+                     index=False, encoding='utf-8-sig')
+interp_blocos.to_csv(PASTA_TAB / '20_qc_5.2f_falhas_e_tratamento.csv',
+                     index=False, encoding='utf-8-sig')
+print('\nTabelas salvas em:', PASTA_TAB)
+# df_qc agora e o dado de 10 Hz limpo, pronto para a rotacao (5.3)

@@ -1,0 +1,9 @@
+﻿item,valor
+Registros com erro no Diagnostic Value (LI-7500DS),0
+"Registros com erro no DS Diagnostic Value (LI-7500DS, sem o bit DIRT)",0
+Registros com erro no Anemometer Diagnostics (sonico),0
+flag_diagnostico (0 = sem erro; 2 = algum erro),0
+Sinal medio do IRGA no intervalo (%),91.04
+Sinal minimo do IRGA no intervalo (%),91.0
+flag_sinal_irga (0: > 90%; 1: 75-90%; 2: < 75%),0
+Registros removidos nesta etapa,0

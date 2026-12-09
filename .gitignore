@@ -1,0 +1,23 @@
+# ---------------------------------------------------------------
+# Dados pesados: NÃO vão para o GitHub (limite de 100 MB/arquivo
+# e o repositório ficaria com vários GB). Cada colega mantém a
+# sua cópia local dos dados do professor.
+# ---------------------------------------------------------------
+01_DADOS_BRUTOS_GHG/
+02_DADOS_ASC_10HZ/SECO/
+02_DADOS_ASC_10HZ/CHUVOSO/
+*.ghg
+*.asc
+
+# Saídas grandes/intermediárias do EddyPro
+07_RESULTADOS_EDDYPRO/**/eddypro_raw_datasets/
+07_RESULTADOS_EDDYPRO/**/eddypro_binned_cospectra/
+07_RESULTADOS_EDDYPRO/**/eddypro_stats/
+07_RESULTADOS_EDDYPRO/**/eddypro_user_stats/
+
+# Arquivos temporários
+.~lock.*
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.vscode/

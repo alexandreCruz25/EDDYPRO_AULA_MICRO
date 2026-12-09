@@ -1,0 +1,18 @@
+﻿item,valor
+Registros no arquivo,18000
+"Diagnostic Value: registros com Sync, PLL, Detector e Chopper OK",18000
+Diagnostic Value: registros com algum desses bits em problema,0
+DS Diagnostic Value: registros diferentes de 0,0
+Anemometer Diagnostics: registros diferentes de 0 (0 = OK),17
+CO2 Signal Strength minimo (%),91.0
+CO2 Signal Strength percentil 5 (%),91.02
+CO2 Signal Strength mediana (%),91.04
+CO2 Signal Strength media (%),91.04
+CO2 Signal Strength maximo (%),91.08
+"CO2 Signal Strength: registros < 80 (janela suja, LI-COR)",0
+"CO2 Signal Strength: registros < 50 (sem sinal, LI-COR)",0
+Registros com -9999 (dado ausente) em U (m/s),17
+Registros com -9999 (dado ausente) em V (m/s),17
+Registros com -9999 (dado ausente) em W (m/s),17
+Registros com -9999 (dado ausente) em T (C),17
+Registros com -9999 (dado ausente) em Anemometer Diagnostics,17

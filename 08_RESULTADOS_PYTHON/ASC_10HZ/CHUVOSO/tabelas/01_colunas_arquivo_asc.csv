@@ -1,0 +1,37 @@
+﻿n,coluna,unidade,grupo,descricao,uso_na_atividade,tipo,vazios,primeiro_valor
+1,Seconds,,Tempo,Segundos desde 01/01/1970 00:00 UTC,Tempo,int64,0,1772632800
+2,Nanoseconds,,Tempo,"Fracao do segundo, em nanossegundos (100000000 = 0,1 s)",Tempo,int64,0,0
+3,Sequence Number,,Tempo,Contador de registros do SmartFlux (serve para achar registros perdidos),Controle de qualidade,int64,0,443730915
+4,Diagnostic Value,,Diagnostico,"Codigo de diagnostico do LI-7500DS, em bits (decodificar na 5.1c)",Controle de qualidade,int64,0,254
+5,Diagnostic Value 2,,Diagnostico,Segundo codigo de diagnostico do LI-7500DS,Controle de qualidade,int64,0,1
+6,DS Diagnostic Value,,Diagnostico,Diagnostico especifico do modelo DS,Controle de qualidade,int64,0,0
+7,Date,,Tempo,"Data do registro (UTC), em texto",Tempo (guia de leitura),str,0,2026-03-04
+8,Time,,Tempo,"Hora do registro (UTC) no formato hh:mm:ss:ms, em texto",Tempo (guia de leitura),str,0,14:00:00:000
+9,CO2 Absorptance,,Gases (IRGA),Absorbancia de CO2 medida pelo analisador,-,float64,0,0.138255
+10,H2O Absorptance,,Gases (IRGA),Absorbancia de H2O medida pelo analisador,-,float64,0,0.105757
+11,CO2 (mmol/m^3),mmol/m^3,Gases (IRGA),Densidade molar de CO2,-,float64,0,16.7548
+12,CO2 (mg/m^3),mg/m^3,Gases (IRGA),Densidade massica de CO2,-,float64,0,737.211
+13,H2O (mmol/m^3),mmol/m^3,Gases (IRGA),Densidade molar de vapor d agua,-,float64,0,978.178
+14,H2O (g/m^3),g/m^3,Gases (IRGA),Densidade massica de vapor d agua (umidade absoluta),-,float64,0,17.6072
+15,Temperature (C),C,Ambiente no IRGA,"Temperatura do ar no IRGA (termistor, resposta lenta)",-,float64,0,31.9466
+16,Pressure (kPa),kPa,Ambiente no IRGA,Pressao atmosferica medida no IRGA,"Fluxos (p em theta, q e rho)",float64,0,100.574
+17,Cooler Voltage (V),V,Internas do IRGA,Tensao do resfriador do detector,-,float64,0,2.14182
+18,Chopper Cooler Voltage (V),V,Internas do IRGA,Tensao do resfriador do chopper,-,float64,0,2.68268
+19,Vin SmartFlux (V),V,Internas do IRGA,Tensao de alimentacao do SmartFlux,-,float64,0,14.56
+20,CO2 (umol/mol),umol/mol,Gases (IRGA),Fracao molar de CO2,-,float64,0,422.606
+21,H2O (mmol/mol),mmol/mol,Gases (IRGA),Fracao molar de vapor d agua,Fluxos (e e q -> LE),float64,0,24.6725
+22,Dew Point (C),C,Gases (IRGA),Temperatura do ponto de orvalho,-,float64,0,20.8792
+23,CO2 Signal Strength,,Diagnostico,Intensidade do sinal do IRGA (%); cai com janela suja ou chuva,Controle de qualidade,float64,0,91.0562
+24,H2O Sample,,Internas do IRGA,Sinal bruto do detector de H2O (amostra),-,float64,0,38655.2
+25,H2O Reference,,Internas do IRGA,Sinal bruto do detector de H2O (referencia),-,float64,0,43750.4
+26,CO2 Sample,,Internas do IRGA,Sinal bruto do detector de CO2 (amostra),-,float64,0,19234.0
+27,CO2 Reference,,Internas do IRGA,Sinal bruto do detector de CO2 (referencia),-,float64,0,25081.6
+28,Vin DSI (V),V,Internas do IRGA,Tensao de entrada da unidade de interface (DSI),-,float64,0,14.5654
+29,U (m/s),m/s,Sonico,Componente do vento no eixo x do anemometro,Fluxos (u -> tau),float64,0,-2.57784
+30,V (m/s),m/s,Sonico,Componente do vento no eixo y do anemometro,Fluxos (rotacao),float64,0,0.949153
+31,W (m/s),m/s,Sonico,Componente vertical do vento (eixo z),"Fluxos (w -> H, LE e tau)",float64,0,0.668805
+32,T (C),C,Sonico,Temperatura sonica (10 Hz),Fluxos (theta -> H),float64,0,31.3368
+33,Anemometer Diagnostics,,Diagnostico,Diagnostico do anemometro sonico (0 = sem erro),Controle de qualidade,int64,0,0
+34,CHK,,Tempo,Checksum da linha (controle de transmissao dos dados),-,int64,0,177
+35,datetime_utc,,Criada no Python,Data e hora UTC de cada registro (Seconds + Nanoseconds),Tempo,"datetime64[ns, UTC]",0,2026-03-04 14:00:00+00:00
+36,datetime_local,,Criada no Python,Data e hora local de Manaus (UTC-4),Tempo,"datetime64[ns, America/Manaus]",0,2026-03-04 10:00:00-04:00

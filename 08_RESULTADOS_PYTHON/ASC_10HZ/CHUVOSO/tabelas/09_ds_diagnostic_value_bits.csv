@@ -1,0 +1,12 @@
+﻿bit,nome,significado_quando_1,n_registros_com_bit_1
+3,DIRT,Sinal de CO2 < 80 (janela suja),0
+4,PRESSURESENSOR,Falha no sensor de pressao,0
+7,CALIBRATING,Em calibracao,0
+8,DETECTORTEMP,Temperatura do detector fora da faixa,0
+9,CHOPPERTEMP,Temperatura do chopper fora da faixa,0
+10,DETECTORTECLIMIT,Limite do resfriador do detector,0
+11,CHOPPERTECLIMIT,Limite do resfriador do chopper,0
+12,CHOPPERUNLOCKED,Motor do chopper parado ou fora de controle,0
+13,TECDRVFAILED,Driver do resfriador desarmou,0
+14,NOSIGNAL,Sinal de CO2 < 50,0
+15,NOTREADY,Nao pronto (aquecimento),0
