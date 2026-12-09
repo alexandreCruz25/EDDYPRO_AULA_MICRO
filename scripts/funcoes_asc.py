@@ -759,3 +759,324 @@ def completude_e_balanco(df_qc, ausentes_resumo, limites_resumo,
     balanco = pd.DataFrame(linhas)
     pct_max = balanco['percentual_originalmente_ausente'].max()
     return flag_por_percentual(pct_max), balanco
+
+
+#%% 5.3 Rotacao dupla de coordenadas
+
+def rotacao_dupla(df_qc, u='U (m/s)', v='V (m/s)', w='W (m/s)'):
+    """5.3 - Rotacao dupla (2D) das componentes do vento (Wilczak et al.,
+    2001; Aubinet et al., 2000), opcao do artigo de Sabbatini et al. (2018)
+    quando ha menos de 2 meses de dados.
+
+      1a rotacao (em torno de z): alfa = atan2(v_med, u_med)
+          u1 =  u cos(alfa) + v sin(alfa)
+          v1 = -u sin(alfa) + v cos(alfa)            -> media de v1 = 0
+      2a rotacao (em torno do novo y): beta = atan2(w_med, u1_med)
+          u2 =  u1 cos(beta) + w sin(beta)
+          w2 = -u1 sin(beta) + w cos(beta)           -> media de w2 = 0
+
+    As medias usam so os registros validos (NaN ignorados). As colunas
+    originais sao mantidas; as rotacionadas sao acrescentadas como
+    'u_rot (m/s)', 'v_rot (m/s)' e 'w_rot (m/s)'.
+
+    Retorna (df_rot, angulos, resumo).
+    """
+    import numpy as np
+
+    df_rot = df_qc.copy()
+    U, V, W = df_rot[u], df_rot[v], df_rot[w]
+
+    alfa = np.arctan2(V.mean(), U.mean())
+    u1 = U * np.cos(alfa) + V * np.sin(alfa)
+    v1 = -U * np.sin(alfa) + V * np.cos(alfa)
+
+    beta = np.arctan2(W.mean(), u1.mean())
+    u2 = u1 * np.cos(beta) + W * np.sin(beta)
+    w2 = -u1 * np.sin(beta) + W * np.cos(beta)
+
+    df_rot['u_rot (m/s)'] = u2
+    df_rot['v_rot (m/s)'] = v1
+    df_rot['w_rot (m/s)'] = w2
+
+    angulos = {'alfa_graus': float(np.degrees(alfa)),
+               'beta_graus': float(np.degrees(beta))}
+
+    def soma_var(a, b, c):
+        return a.var() + b.var() + c.var()
+
+    resumo = pd.DataFrame([
+        ('Angulo alfa (1a rotacao, em torno de z) (graus)', angulos['alfa_graus'], '-'),
+        ('Angulo beta (2a rotacao, em torno de y) (graus)', angulos['beta_graus'], '-'),
+        ('Media de u (m/s)', U.mean(), u2.mean()),
+        ('Media de v (m/s)', V.mean(), v1.mean()),
+        ('Media de w (m/s)', W.mean(), w2.mean()),
+        ('Velocidade media do vento |(u, v, w)| (m/s)',
+         float(np.sqrt(U.mean()**2 + V.mean()**2 + W.mean()**2)), u2.mean()),
+        ('Desvio padrao de u (m/s)', U.std(), u2.std()),
+        ('Desvio padrao de v (m/s)', V.std(), v1.std()),
+        ('Desvio padrao de w (m/s)', W.std(), w2.std()),
+        ('Soma das variancias u+v+w (m2/s2) - deve ser igual',
+         soma_var(U, V, W), soma_var(u2, v1, w2)),
+    ], columns=['item', 'antes_da_rotacao', 'depois_da_rotacao'],
+        dtype=object)
+    return df_rot, angulos, resumo
+
+
+def plot_rotacao(df_rot, angulos, titulo, arquivo=None):
+    """Vista de cima do vento horizontal de 10 Hz antes (eixos do sonico) e
+    depois da rotacao dupla, com o vetor do vento medio."""
+    import numpy as np
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Arc
+
+    U, V = df_rot['U (m/s)'], df_rot['V (m/s)']
+    Ur, Vr = df_rot['u_rot (m/s)'], df_rot['v_rot (m/s)']
+    lim = 1.05 * np.nanmax(np.abs(np.r_[U, V, Ur, Vr]))
+
+    fig, eixos = plt.subplots(1, 2, figsize=(10, 5.2))
+    paineis = [
+        (eixos[0], U, V, 'a) Sonic coordinates (before)', 'u', 'v'),
+        (eixos[1], Ur, Vr, 'b) After double rotation', "u$_{rot}$", "v$_{rot}$"),
+    ]
+    for ax, x, y, nome, rx, ry in paineis:
+        ax.axhline(0, color='0.3', lw=0.8)
+        ax.axvline(0, color='0.3', lw=0.8)
+        ax.plot(x, y, '.', ms=1.5, color='#0072B2', alpha=0.15, rasterized=True)
+        xm, ym = np.nanmean(x), np.nanmean(y)
+        xm_txt, ym_txt = round(xm, 2) + 0.0, round(ym, 2) + 0.0
+        n_val = int((x.notna() & y.notna()).sum())
+        ax.annotate('', xy=(xm, ym), xytext=(0, 0),
+                    arrowprops=dict(arrowstyle='-|>', color='#D55E00', lw=2.5,
+                                    mutation_scale=18))
+        ax.plot([], [], '-', color='#D55E00', lw=2.5,
+                label=f'30-min mean wind ({rx}={xm_txt:.2f}, {ry}={ym_txt:.2f} m s$^{{-1}}$)')
+        ax.plot([], [], '.', color='#0072B2', ms=6,
+                label=f'10 Hz records ({n_val:,})'.replace(',', ' '))
+        ax.set_xlim(-lim, lim)
+        ax.set_ylim(-lim, lim)
+        ax.set_aspect('equal')
+        ax.set_xlabel(f'{rx} (m s$^{{-1}}$)')
+        ax.set_ylabel(f'{ry} (m s$^{{-1}}$)')
+        ax.set_title(nome, loc='left', fontsize=11)
+        ax.grid(alpha=0.3)
+        ax.legend(loc='lower left', frameon=False, fontsize=8.5)
+
+    alfa = angulos['alfa_graus']
+    eixos[0].add_patch(Arc((0, 0), 3.0, 3.0, theta1=0, theta2=alfa,
+                           color='0.2', lw=1.2))
+    eixos[0].text(1.1, 1.3, f'α = {alfa:.1f}°', fontsize=10)
+    eixos[1].text(0.97, 0.96, f'β = {angulos["beta_graus"]:.2f}° (2nd rotation,\n'
+                  'vertical plane: too small to see)', transform=eixos[1].transAxes,
+                  ha='right', va='top', fontsize=8.5)
+    fig.suptitle(titulo, x=0.01, ha='left', fontsize=12)
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    if arquivo is not None:
+        fig.savefig(arquivo, dpi=200, bbox_inches='tight')
+        print('Figura salva em:', arquivo)
+    return fig
+
+
+#%% 5.4 Variaveis de cada registro, medias e flutuacoes
+
+# Constantes da folha de equacoes
+RD = 287.05       # J kg-1 K-1
+CPD = 1004.67     # J kg-1 K-1
+P0 = 1000.0       # hPa
+EPS = 0.622
+
+
+def variaveis_e_flutuacoes(df_rot, col_T='T (C)', col_h2o='H2O (mmol/mol)',
+                           col_p='Pressure (kPa)'):
+    """5.4 - Variaveis de cada registro (folha de equacoes), medias de
+    30 min (media em bloco) e flutuacoes.
+
+    Para cada registro de 10 Hz:
+      p  [hPa] = Pressure (kPa) * 10
+      T  [K]   = T sonica (C) + 273,15
+      e  [hPa] = fracao molar de H2O (mol/mol) * p
+      q  [kg/kg] = eps e / (p - (1 - eps) e)
+      theta [K]  = T (p0 / p) ** (Rd / cp),  com cp = cpd (1 + 0,84 q_med)
+
+    Medias (media em bloco nos 30 min, NaN ignorados) e flutuacoes:
+      x' = x - media(x)   para u_rot, w_rot, theta e q
+
+    Retorna (df_f, medias, resumo):
+      df_f   - copia de df_rot com as novas colunas
+      medias - dicionario com as medias usadas na 5.5
+      resumo - tabela com medias e desvios padrao
+    """
+    df_f = df_rot.copy()
+    p = df_f[col_p] * 10.0
+    T = df_f[col_T] + 273.15
+    e = df_f[col_h2o] / 1000.0 * p
+    q = EPS * e / (p - (1 - EPS) * e)
+
+    q_med = q.mean()
+    cp = CPD * (1 + 0.84 * q_med)
+    theta = T * (P0 / p) ** (RD / cp)
+
+    df_f['p (hPa)'] = p
+    df_f['T (K)'] = T
+    df_f['e (hPa)'] = e
+    df_f['q (kg/kg)'] = q
+    df_f['theta (K)'] = theta
+
+    pares = {"u'": 'u_rot (m/s)', "w'": 'w_rot (m/s)',
+             "theta'": 'theta (K)', "q'": 'q (kg/kg)'}
+    medias = {
+        'u_med (m/s)': df_f['u_rot (m/s)'].mean(),
+        'w_med (m/s)': df_f['w_rot (m/s)'].mean(),
+        'T_med (K)': T.mean(),
+        'p_med (hPa)': p.mean(),
+        'e_med (hPa)': e.mean(),
+        'q_med (kg/kg)': q_med,
+        'theta_med (K)': theta.mean(),
+        'cp_usado_no_theta (J/kg/K)': cp,
+    }
+    for nome, col in pares.items():
+        df_f[nome] = df_f[col] - df_f[col].mean()
+
+    linhas = []
+    for nome, col in pares.items():
+        linhas.append({
+            'variavel': col,
+            'media_30min': df_f[col].mean(),
+            'flutuacao': nome,
+            'media_da_flutuacao_(deve_ser_~0)': df_f[nome].mean(),
+            'desvio_padrao_da_flutuacao': df_f[nome].std(),
+            'n_validos': int(df_f[nome].notna().sum()),
+        })
+    resumo = pd.DataFrame(linhas)
+    return df_f, medias, resumo
+
+
+def plot_flutuacoes(df_f, titulo, arquivo=None, zoom=None):
+    """Flutuacoes w', theta' e q' nos 30 min (coluna da esquerda) e num
+    trecho curto `zoom` = (inicio, fim) em hora local (coluna da direita)."""
+    import matplotlib.pyplot as plt
+    import matplotlib.dates as mdates
+
+    series = [("w'", "w' (m s$^{-1}$)", '#009E73', 1),
+              ("theta'", "θ' (K)", '#D55E00', 1),
+              ("q'", "q' (g kg$^{-1}$)", '#CC79A7', 1000)]
+    tempo = df_f['datetime_local']
+    tz = tempo.dt.tz
+    fig, eixos = plt.subplots(3, 2, figsize=(11, 6.6), sharex='col',
+                              gridspec_kw={'width_ratios': [2, 1]})
+    if zoom is not None:
+        z0 = pd.Timestamp(zoom[0], tz=tz)
+        z1 = pd.Timestamp(zoom[1], tz=tz)
+        noz = (tempo >= z0) & (tempo <= z1)
+    for i, (col, rot, cor, fator) in enumerate(series):
+        y = df_f[col] * fator
+        for j, ax in enumerate(eixos[i]):
+            if j == 1 and zoom is None:
+                ax.set_visible(False)
+                continue
+            sel = slice(None) if j == 0 else noz
+            ax.plot(tempo[sel], y[sel], color=cor, lw=0.4 if j == 0 else 0.8)
+            ax.axhline(0, color='0.3', lw=0.8)
+            ax.grid(alpha=0.3)
+            ax.margins(x=0)
+            if j == 0:
+                ax.set_ylabel(rot)
+                if zoom is not None:
+                    ax.axvspan(z0, z1, color='0.85', zorder=0)
+    for j, passo in enumerate([5, 1]):
+        ax = eixos[-1][j]
+        ax.xaxis.set_major_formatter(mdates.DateFormatter('%H:%M', tz=tz))
+        ax.xaxis.set_major_locator(
+            mdates.MinuteLocator(byminute=range(0, 60, passo), tz=tz))
+        ax.set_xlabel('Local time (UTC-4)')
+    eixos[0][0].set_title('a) 30 min (shaded = zoom)', loc='left', fontsize=10)
+    if zoom is not None:
+        eixos[0][1].set_title('b) Zoom: w\' rises with θ\' and q\'',
+                              loc='left', fontsize=10)
+    fig.suptitle(titulo, x=0.01, ha='left', fontsize=12)
+    fig.align_ylabels(eixos[:, 0])
+    fig.tight_layout(rect=(0, 0, 1, 0.97))
+    if arquivo is not None:
+        fig.savefig(arquivo, dpi=200, bbox_inches='tight')
+        print('Figura salva em:', arquivo)
+    return fig
+
+
+#%% 5.5 Covariancias e fluxos (folha de equacoes)
+
+def covariancia(a, b):
+    """Covariancia com divisao por N-1, usando so os registros em que as
+    duas variaveis sao validas."""
+    import numpy as np
+    m = a.notna() & b.notna()
+    x, y = a[m], b[m]
+    return float(((x - x.mean()) * (y - y.mean())).sum() / (m.sum() - 1)), int(m.sum())
+
+
+def calcular_fluxos(df_f, medias):
+    """5.5 - Covariancias e fluxos (folha de equacoes do professor):
+
+      cov(w,x) = soma[(w - w_med)(x - x_med)] / (N - 1)
+      rho = p / [Rd T (1 + 0,61 q)]       (p em Pa, T em K; medias)
+      cp  = cpd (1 + 0,84 q)
+      Lv  = (2,501 - 0,00237 T[C]) * 10^6
+      H   = rho cp cov(w, theta)          [W m-2]
+      LE  = rho Lv cov(w, q)              [W m-2]
+      tau = -rho cov(u, w)                [N m-2]
+
+    Usa u e w ja rotacionados (5.3) e theta com a T sonica (5.4).
+    Retorna (fluxos, resumo).
+    """
+    cov_wtheta, n_h = covariancia(df_f['w_rot (m/s)'], df_f['theta (K)'])
+    cov_wq, n_le = covariancia(df_f['w_rot (m/s)'], df_f['q (kg/kg)'])
+    cov_uw, n_tau = covariancia(df_f['u_rot (m/s)'], df_f['w_rot (m/s)'])
+
+    p_pa = medias['p_med (hPa)'] * 100.0
+    T_k = medias['T_med (K)']
+    q = medias['q_med (kg/kg)']
+    rho = p_pa / (RD * T_k * (1 + 0.61 * q))
+    cp = CPD * (1 + 0.84 * q)
+    Lv = (2.501 - 0.00237 * (T_k - 273.15)) * 1e6
+
+    fluxos = {
+        "cov_w_theta (K m/s)": cov_wtheta,
+        "cov_w_q (kg/kg m/s)": cov_wq,
+        "cov_u_w (m2/s2)": cov_uw,
+        'rho (kg/m3)': rho,
+        'cp (J/kg/K)': cp,
+        'Lv (J/kg)': Lv,
+        'H (W/m2)': rho * cp * cov_wtheta,
+        'LE (W/m2)': rho * Lv * cov_wq,
+        'Tau (N/m2)': -rho * cov_uw,
+        'n_registros_H': n_h,
+        'n_registros_LE': n_le,
+        'n_registros_Tau': n_tau,
+    }
+    resumo = pd.Series(fluxos, name='valor', dtype=object).rename_axis('grandeza').reset_index()
+    return fluxos, resumo
+
+
+def comparar_com_eddypro(fluxos, medias, linha_ep):
+    """Tabela lado a lado: nosso calculo (folha) x EddyPro para o mesmo
+    intervalo de 30 min. Obs.: o EddyPro guarda Tau = rho*cov(u,w), com o
+    sinal contrario ao da folha (tau = -rho*cov(u,w))."""
+    import numpy as np
+    itens = [
+        ('H (W/m2)', fluxos['H (W/m2)'], linha_ep['H']),
+        ('LE (W/m2)', fluxos['LE (W/m2)'], linha_ep['LE']),
+        ('Tau (N/m2) - sinal da folha', fluxos['Tau (N/m2)'], -linha_ep['Tau']),
+        ('Tau como gravado no EddyPro', -fluxos['Tau (N/m2)'], linha_ep['Tau']),
+        ('Velocidade do vento (m/s)', medias['u_med (m/s)'], linha_ep['wind_speed']),
+        ('Densidade do ar rho (kg/m3)', fluxos['rho (kg/m3)'], linha_ep['air_density']),
+        ('cp (J/kg/K)', fluxos['cp (J/kg/K)'], linha_ep['air_heat_capacity']),
+        ('Temperatura usada (K)', medias['T_med (K)'], linha_ep['air_temperature']),
+        ('Temperatura sonica media (K)', medias['T_med (K)'], linha_ep['sonic_temperature']),
+        ('Pressao (hPa)', medias['p_med (hPa)'], linha_ep['air_pressure'] / 100),
+        ('Umidade especifica q (kg/kg)', medias['q_med (kg/kg)'], linha_ep['specific_humidity']),
+    ]
+    t = pd.DataFrame(itens, columns=['grandeza', 'nosso_calculo', 'eddypro'])
+    t['diferenca'] = t['nosso_calculo'] - t['eddypro']
+    t['diferenca_%'] = 100 * t['diferenca'] / t['eddypro'].abs()
+    t['flag_eddypro'] = pd.Series([''] * len(t), dtype=object)
+    for i, nome in [(0, 'qc_H'), (1, 'qc_LE'), (2, 'qc_Tau'), (3, 'qc_Tau')]:
+        t.loc[i, 'flag_eddypro'] = int(linha_ep[nome])
+    return t

@@ -1,0 +1,11 @@
+﻿item,antes_da_rotacao,depois_da_rotacao
+"Angulo alfa (1a rotacao, em torno de z) (graus)",142.152323,-
+"Angulo beta (2a rotacao, em torno de y) (graus)",-0.142587,-
+Media de u (m/s),-1.910615,2.419596
+Media de v (m/s),1.484573,0.0
+Media de w (m/s),-0.006021,0.0
+"Velocidade media do vento |(u, v, w)| (m/s)",2.419596,2.419596
+Desvio padrao de u (m/s),1.485213,1.383217
+Desvio padrao de v (m/s),1.044949,1.177666
+Desvio padrao de w (m/s),0.846204,0.844779
+Soma das variancias u+v+w (m2/s2) - deve ser igual,4.013836,4.013836

@@ -1,0 +1,12 @@
+﻿grandeza,nosso_calculo,eddypro,diferenca,diferenca_%,flag_eddypro
+H (W/m2),242.842759,234.97,7.872759,3.350538,1
+LE (W/m2),459.724328,520.478,-60.753672,-11.672669,1
+Tau (N/m2) - sinal da folha,0.550436,0.59726,-0.046824,-7.839755,1
+Tau como gravado no EddyPro,-0.550436,-0.59726,0.046824,7.839755,1
+Velocidade do vento (m/s),2.419596,2.42127,-0.001674,-0.069142,
+Densidade do ar rho (kg/m3),1.139909,1.1369,0.003009,0.264688,
+cp (J/kg/K),1017.569122,1019.34,-1.770878,-0.173728,
+Temperatura usada (K),304.459901,305.286,-0.826099,-0.270598,
+Temperatura sonica media (K),304.459901,304.46,-9.9e-05,-3.2e-05,
+Pressao (hPa),1005.514617,1005.51,0.004617,0.000459,
+Umidade especifica q (kg/kg),0.015285,0.015288,-3e-06,-0.020812,

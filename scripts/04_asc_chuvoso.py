@@ -16,8 +16,11 @@ Subetapas (podem mudar ao longo do trabalho)
       5.2d Remocao de picos (MAD, h = 7)                   <- feita
       5.2e Flag de completude do intervalo (1% / 3%)      <- feita
       5.2f Interpolacao das falhas com menos de 3 registros   <- feita
-           (depois de
-           todas as remocoes, como no artigo)
+           (depois de todas as remocoes, como no artigo)
+  5.3 Rotacao dupla de coordenadas                         <- feita
+  5.4 Variaveis por registro (theta com T sonica, e, q), medias e
+      flutuacoes (media em bloco)                          <- feita
+  5.5 Covariancias e fluxos H, LE e Tau + comparacao com o EddyPro  <- feita
 
 Rode celula por celula (#%%) no Spyder ou no VS Code.
 """
@@ -43,7 +46,9 @@ from funcoes_asc import (ler_asc, tabela_colunas, checar_regularidade,
                          tratar_ausentes, flags_diagnostico,
                          aplicar_limites_absolutos, interpolar_falhas_curtas,
                          remover_picos_mad, plot_despiking,
-                         completude_e_balanco)
+                         completude_e_balanco, rotacao_dupla, plot_rotacao,
+                         variaveis_e_flutuacoes, plot_flutuacoes,
+                         calcular_fluxos, comparar_com_eddypro)
 
 PERIODO = 'CHUVOSO'
 
@@ -255,3 +260,70 @@ interp_blocos.to_csv(PASTA_TAB / '20_qc_5.2f_falhas_e_tratamento.csv',
                      index=False, encoding='utf-8-sig')
 print('\nTabelas salvas em:', PASTA_TAB)
 # df_qc agora e o dado de 10 Hz limpo, pronto para a rotacao (5.3)
+
+#%% 5.3 Rotacao dupla de coordenadas (u alinhado ao vento medio; v e w medios = 0)
+
+df_rot, angulos_rot, rotacao_resumo = rotacao_dupla(df_qc)
+
+print(f"alfa = {angulos_rot['alfa_graus']:.2f} graus   "
+      f"beta = {angulos_rot['beta_graus']:.3f} graus\n")
+print(rotacao_resumo.to_string(index=False))
+
+saida = rotacao_resumo.copy()
+for col in ['antes_da_rotacao', 'depois_da_rotacao']:
+    saida[col] = [round(x, 6) + 0.0 if isinstance(x, float) else x
+                  for x in saida[col]]
+saida.to_csv(PASTA_TAB / '21_rotacao_dupla_5.3.csv', index=False,
+             encoding='utf-8-sig')
+print('\nTabela salva em:', PASTA_TAB)
+
+# Figura da rotacao (vista de cima do vento horizontal de 10 Hz)
+titulo = (f"Double rotation - Wet season, {inicio_local:%b %d, %Y}, "
+          f"{inicio_local:%H:%M}-{inicio_local + pd.Timedelta(minutes=30):%H:%M} local")
+fig = plot_rotacao(df_rot, angulos_rot, titulo,
+                   arquivo=PASTA_FIG / '03_rotacao_dupla_arquivo_exemplo.png')
+
+#%% 5.4 Variaveis de cada registro, medias de 30 min e flutuacoes
+# theta calculada com a temperatura SONICA (como no artigo, Step 9)
+
+df_f, medias_30min, flut_resumo = variaveis_e_flutuacoes(df_rot)
+
+print('Medias de 30 min (usadas na 5.5):')
+for k, v in medias_30min.items():
+    print(f'  {k:28s} {v:.6g}')
+print()
+print(flut_resumo.to_string(index=False))
+
+pd.Series(medias_30min, name='valor').rename_axis('media').to_csv(
+    PASTA_TAB / '22_medias_30min_5.4.csv', encoding='utf-8-sig')
+flut_resumo.to_csv(PASTA_TAB / '23_flutuacoes_5.4.csv', index=False,
+                   encoding='utf-8-sig')
+print('\nTabelas salvas em:', PASTA_TAB)
+
+titulo = (f"Turbulent fluctuations - Wet season, {inicio_local:%b %d, %Y}, "
+          f"{inicio_local:%H:%M}-{inicio_local + pd.Timedelta(minutes=30):%H:%M} local")
+zoom = (f'{inicio_local:%Y-%m-%d} 10:10:00', f'{inicio_local:%Y-%m-%d} 10:13:00')
+fig = plot_flutuacoes(df_f, titulo, zoom=zoom,
+                      arquivo=PASTA_FIG / '04_flutuacoes_arquivo_exemplo.png')
+
+#%% 5.5 Covariancias e fluxos (H, LE, Tau) + comparacao com o EddyPro
+
+fluxos, fluxos_resumo = calcular_fluxos(df_f, medias_30min)
+print(fluxos_resumo.to_string(index=False))
+fluxos_resumo.to_csv(PASTA_TAB / '24_fluxos_5.5.csv', index=False,
+                     encoding='utf-8-sig')
+
+# Mesmo intervalo no full_output do EddyPro (o EddyPro marca o FIM do
+# intervalo, em UTC)
+from config import FULL_OUTPUT
+from funcoes_eddypro import ler_full_output
+eddypro, _ = ler_full_output(FULL_OUTPUT[PERIODO])
+fim_utc = df['datetime_utc'].iloc[0].floor('30min') + pd.Timedelta(minutes=30)
+linha_ep = eddypro[eddypro['datetime_utc'] == fim_utc].iloc[0]
+
+comparacao = comparar_com_eddypro(fluxos, medias_30min, linha_ep)
+print('\nNosso calculo x EddyPro (mesmos 30 min):')
+print(comparacao.round(4).to_string(index=False))
+comparacao.round(6).to_csv(PASTA_TAB / '25_comparacao_eddypro_5.5.csv',
+                           index=False, encoding='utf-8-sig')
+print('\nTabelas salvas em:', PASTA_TAB)
