@@ -153,9 +153,16 @@ PASTA_ASC = {
 PASTA_SAIDA_ASC = RAIZ / '08_RESULTADOS_PYTHON' / 'ASC_10HZ'
 
 
-def pasta_saida_asc(periodo, tipo):
+# Versao simples (sem controle de qualidade, so -9999 -> NaN e rotacao dupla)
+PASTA_SAIDA_ASC_SIMPLES = RAIZ / '08_RESULTADOS_PYTHON' / 'ASC_10HZ_SIMPLES'
+
+
+def pasta_saida_asc(periodo, tipo, versao='completa'):
     """Ex.: pasta_saida_asc('CHUVOSO', 'figuras') -> .../ASC_10HZ/CHUVOSO/figuras
+         pasta_saida_asc('CHUVOSO', 'tabelas', 'simples')
+             -> .../ASC_10HZ_SIMPLES/CHUVOSO/tabelas
     Cria a pasta se ela ainda nao existir."""
-    pasta = PASTA_SAIDA_ASC / periodo / tipo
+    raiz = PASTA_SAIDA_ASC_SIMPLES if versao == 'simples' else PASTA_SAIDA_ASC
+    pasta = raiz / periodo / tipo
     pasta.mkdir(parents=True, exist_ok=True)
     return pasta

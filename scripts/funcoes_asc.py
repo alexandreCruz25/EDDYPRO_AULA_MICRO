@@ -10,6 +10,7 @@ O nome do arquivo marca o INICIO do intervalo de 30 min, em UTC.
 """
 
 import re
+from pathlib import Path
 
 import pandas as pd
 
@@ -464,6 +465,19 @@ def tratar_ausentes(df, colunas=VARIAVEIS_FLUXO, ausente=-9999):
     return df_qc, resumo, blocos
 
 
+# Limites do projeto EddyPro da Campina (slides da aula, C. S. Farias):
+#   completude: ate 10% de amostras ausentes por bloco de 30 min (slide 18)
+#   picos: Mauder et al. (2013), aceitos ate 5% (slide 26)
+LIMITE_AUSENTES_PCT = 10.0
+LIMITE_PICOS_PCT = 5.0
+
+
+def flag_limite_unico(percentual, limite):
+    """Flag do projeto da Campina: 0 se o percentual for <= limite,
+    2 (intervalo nao aproveitavel) se for maior."""
+    return 0 if percentual <= limite else 2
+
+
 def flag_por_percentual(percentual):
     """Flag da Tabela 2 de Sabbatini et al. (2018):
     <= 1% -> 0; 1-3% -> 1; > 3% -> 2."""
@@ -574,13 +588,14 @@ def flags_diagnostico(df_qc, limites_sinal=(90, 75)):
 
 #%% Controle de qualidade - 5.2c Limites absolutos
 
-# Faixas fisicas (Sabbatini et al., 2018, Step 1.2)
+# Faixas fisicas do projeto EddyPro da Campina (slides da aula, slide 28).
+# (Sabbatini et al., 2018 usam: w +-10 m/s, Ts -25 a 50 C, H2O 0-140)
 LIMITES_ABSOLUTOS = {
-    'U (m/s)': (-30, 30),
+    'U (m/s)': (-30, 30),          # horizontal +-30 m/s
     'V (m/s)': (-30, 30),
-    'W (m/s)': (-10, 10),
-    'T (C)': (-25, 50),
-    'H2O (mmol/mol)': (0, 140),
+    'W (m/s)': (-5, 5),            # vertical +-5 m/s
+    'T (C)': (10, 50),             # Ts 10-50 C
+    'H2O (mmol/mol)': (5, 60),     # H2O 5-60 mmol/mol
 }
 
 
@@ -623,15 +638,17 @@ VARIAVEIS_DESPIKING = ['U (m/s)', 'V (m/s)', 'W (m/s)', 'T (C)',
                        'H2O (mmol/mol)']
 
 
-def remover_picos_mad(df_qc, colunas=VARIAVEIS_DESPIKING, h=7):
+def remover_picos_mad(df_qc, colunas=VARIAVEIS_DESPIKING, h=7,
+                      limite_pct=LIMITE_PICOS_PCT):
     """5.2d - Despiking pela mediana e MAD (Sabbatini et al., 2018,
     Step 1.3; Mauder et al., 2013), na janela do intervalo (30 min):
 
         MAD = mediana(|x - mediana(x)|)
         pico: x fora de  mediana +- h * MAD / 0,6745     (h = 7)
 
-    Os picos viram NaN. Flag de cada variavel pela Tabela 2 do artigo
-    (% removido); a flag do intervalo e a maior delas.
+    Os picos viram NaN. Flag de cada variavel pelo limite do projeto da
+    Campina (slide 26): ate 5% de picos -> 0; acima -> 2. A flag do
+    intervalo e a maior delas.
 
     Retorna (df_qc_novo, resumo, picos, flag_intervalo):
       picos - DataFrame True/False marcando os registros removidos
@@ -662,7 +679,7 @@ def remover_picos_mad(df_qc, colunas=VARIAVEIS_DESPIKING, h=7):
             'maximo_encontrado': x.max(),
             'n_picos_removidos': int(pico.sum()),
             'percentual_removido': round(pct, 3),
-            'flag': flag_por_percentual(pct),
+            'flag': flag_limite_unico(pct, limite_pct),
         })
     resumo = pd.DataFrame(linhas)
     return df_novo, resumo, picos, int(resumo['flag'].max())
@@ -719,14 +736,15 @@ def plot_despiking(df_antes, resumo, picos, titulo, arquivo=None,
 
 def completude_e_balanco(df_qc, ausentes_resumo, limites_resumo,
                          picos_resumo, n_esperado=18000,
+                         limite_pct=LIMITE_AUSENTES_PCT,
                          colunas=VARIAVEIS_DESPIKING):
     """5.2e - Flag de completude (Sabbatini et al., 2018, Step 1.1) e
     balanco do controle de qualidade.
 
     Completude: registros ORIGINALMENTE ausentes (linhas que faltam no
     arquivo + valores -9999) em relacao aos `n_esperado` (18000 = 30 min a
-    10 Hz). Usa a variavel com mais ausentes. Flag: <= 1% -> 0; 1-3% -> 1;
-    > 3% -> 2.
+    10 Hz). Usa a variavel com mais ausentes. Flag pelo limite do projeto
+    da Campina (slide 18): ate 10% ausentes -> 0; acima -> 2.
 
     Balanco: para cada variavel, quantos registros sairam por cada motivo
     e quantos sobraram validos (antes da interpolacao da 5.2f).
@@ -758,7 +776,7 @@ def completude_e_balanco(df_qc, ausentes_resumo, limites_resumo,
         })
     balanco = pd.DataFrame(linhas)
     pct_max = balanco['percentual_originalmente_ausente'].max()
-    return flag_por_percentual(pct_max), balanco
+    return flag_limite_unico(pct_max, limite_pct), balanco
 
 
 #%% 5.3 Rotacao dupla de coordenadas
@@ -1080,3 +1098,107 @@ def comparar_com_eddypro(fluxos, medias, linha_ep):
     for i, nome in [(0, 'qc_H'), (1, 'qc_LE'), (2, 'qc_Tau'), (3, 'qc_Tau')]:
         t.loc[i, 'flag_eddypro'] = int(linha_ep[nome])
     return t
+
+
+#%% VERSAO SIMPLES - um arquivo .asc -> uma linha de fluxos de 30 min
+# Sem controle de qualidade: so -9999 -> NaN (dado ausente) e rotacao dupla.
+
+def processar_arquivo_simples(caminho):
+    """Calcula os fluxos de um arquivo .asc (30 min) pela folha de equacoes:
+
+      1) le o arquivo (ler_asc)
+      2) -9999 -> NaN (tratar_ausentes)  [nao e controle de qualidade:
+         -9999 e o codigo de 'sem dado']
+      3) rotacao dupla (rotacao_dupla)
+      4) theta (T sonica), e, q, medias e flutuacoes (variaveis_e_flutuacoes)
+      5) covariancias e H, LE, Tau (calcular_fluxos)
+
+    Tambem guarda o numero de -9999 de cada variavel e os desvios padrao
+    de 10 Hz (u, v, w ja rotacionados; T sonica; H2O) do intervalo.
+
+    Retorna um dicionario = uma linha da tabela de 30 min.
+    """
+    import numpy as np
+
+    df, _ = ler_asc(caminho)
+    df_qc, aus, _ = tratar_ausentes(df)
+    df_rot, ang, _ = rotacao_dupla(df_qc)
+    df_f, med, _ = variaveis_e_flutuacoes(df_rot)
+    flx, _ = calcular_fluxos(df_f, med)
+
+    # -9999 por variavel e desvios padrao de 10 Hz (intensidade da turbulencia)
+    aus9999 = aus.set_index('coluna')['n_-9999_encontrados']
+    dps = {
+        'dp_u (m/s)': df_rot['u_rot (m/s)'].std(),
+        'dp_v (m/s)': df_rot['v_rot (m/s)'].std(),
+        'dp_w (m/s)': df_rot['w_rot (m/s)'].std(),
+        'dp_T_sonica (C)': df_rot['T (C)'].std(),
+        'dp_H2O (mmol/mol)': df_rot['H2O (mmol/mol)'].std(),
+    }
+
+    ini_utc = inicio_pelo_nome(caminho)
+    fim_utc = ini_utc + pd.Timedelta(minutes=30)
+    ini_loc = ini_utc.tz_convert(FUSO_LOCAL)
+    fim_loc = fim_utc.tz_convert(FUSO_LOCAL)
+    n_aus = int(aus['n_NaN'].max())
+    rho = flx['rho (kg/m3)']
+
+    return {
+        'arquivo': Path(caminho).name,
+        'date_local': f'{ini_loc:%Y-%m-%d}',
+        'time_start_local': f'{ini_loc:%H:%M}',
+        'time_end_local': f'{fim_loc:%H:%M}',
+        'date_utc': f'{ini_utc:%Y-%m-%d}',
+        'time_start_utc': f'{ini_utc:%H:%M}',
+        'time_end_utc': f'{fim_utc:%H:%M}',
+        'n_registros': len(df),
+        'n_ausentes_-9999': n_aus,
+        'percentual_ausente': round(100 * n_aus / 18000, 3),
+        'n_-9999_u': int(aus9999['U (m/s)']),
+        'n_-9999_v': int(aus9999['V (m/s)']),
+        'n_-9999_w': int(aus9999['W (m/s)']),
+        'n_-9999_T_sonica': int(aus9999['T (C)']),
+        'n_-9999_H2O': int(aus9999['H2O (mmol/mol)']),
+        'n_-9999_pressao': int(aus9999['Pressure (kPa)']),
+        'alfa_graus': ang['alfa_graus'],
+        'beta_graus': ang['beta_graus'],
+        'vento_medio (m/s)': med['u_med (m/s)'],
+        'T_sonica_media (C)': med['T_med (K)'] - 273.15,
+        'p_media (hPa)': med['p_med (hPa)'],
+        'q_media (kg/kg)': med['q_med (kg/kg)'],
+        **dps,
+        'rho (kg/m3)': rho,
+        'cp (J/kg/K)': flx['cp (J/kg/K)'],
+        'Lv (J/kg)': flx['Lv (J/kg)'],
+        'cov_w_theta (K m/s)': flx['cov_w_theta (K m/s)'],
+        'cov_w_q (kg/kg m/s)': flx['cov_w_q (kg/kg m/s)'],
+        'cov_u_w (m2/s2)': flx['cov_u_w (m2/s2)'],
+        'H (W/m2)': flx['H (W/m2)'],
+        'LE (W/m2)': flx['LE (W/m2)'],
+        'Tau_folha (N/m2)': flx['Tau (N/m2)'],             # -rho*cov(u,w)
+        'Tau_conv_eddypro (N/m2)': -flx['Tau (N/m2)'],     # rho*cov(u,w)
+        'u_star (m/s)': float(np.sqrt(abs(flx['Tau (N/m2)']) / rho)),
+    }
+
+
+def processar_pasta(arquivos, funcao=processar_arquivo_simples):
+    """Aplica `funcao` a cada arquivo, um de cada vez (le, calcula, guarda
+    uma linha, descarta). Um arquivo com erro nao interrompe o laco: o erro
+    fica registrado na tabela `erros`.
+
+    Retorna (tabela, erros).
+    """
+    import time
+    linhas, erros = [], []
+    t0 = time.perf_counter()
+    for i, arq in enumerate(arquivos, start=1):
+        try:
+            linhas.append(funcao(arq))
+        except Exception as erro:                       # noqa: BLE001
+            erros.append({'arquivo': Path(arq).name, 'erro': repr(erro)})
+        if i % 25 == 0 or i == len(arquivos):
+            print(f'  {i}/{len(arquivos)} arquivos '
+                  f'({time.perf_counter() - t0:.0f} s)')
+    tabela = pd.DataFrame(linhas)
+    erros = pd.DataFrame(erros, columns=['arquivo', 'erro'])
+    return tabela, erros

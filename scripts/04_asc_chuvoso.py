@@ -9,12 +9,14 @@ Subetapas (podem mudar ao longo do trabalho)
       5.1c Diagnosticos                                    <- feita
       5.1d Estatisticas basicas                            <- feita
       5.1e Grafico das series de 10 Hz                     <- feita
-  5.2 Controle de qualidade do 10 Hz (Sabbatini et al., 2018, Step 1)
+  5.2 Controle de qualidade do 10 Hz (Sabbatini et al., 2018, Step 1), com os
+      limites do projeto EddyPro da Campina (slides da aula):
       5.2a Dado ausente: -9999 -> NaN                      <- feita
       5.2b Diagnosticos e sinal do IRGA (so flags, sem remover dados)  <- feita
-      5.2c Limites absolutos                               <- feita
-      5.2d Remocao de picos (MAD, h = 7)                   <- feita
-      5.2e Flag de completude do intervalo (1% / 3%)      <- feita
+      5.2c Limites absolutos (u,v +-30; w +-5 m/s; Ts 10-50 C;
+           H2O 5-60 mmol/mol)                              <- feita
+      5.2d Remocao de picos (MAD, h = 7; flag 2 se > 5%)   <- feita
+      5.2e Flag de completude (flag 2 se > 10% ausentes)   <- feita
       5.2f Interpolacao das falhas com menos de 3 registros   <- feita
            (depois de todas as remocoes, como no artigo)
   5.3 Rotacao dupla de coordenadas                         <- feita
