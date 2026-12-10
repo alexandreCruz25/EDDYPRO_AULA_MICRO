@@ -23,6 +23,7 @@ Subetapas (podem mudar ao longo do trabalho)
   5.4 Variaveis por registro (theta com T sonica, e, q), medias e
       flutuacoes (media em bloco)                          <- feita
   5.5 Covariancias e fluxos H, LE e Tau + comparacao com o EddyPro  <- feita
+  5.6 Todos os arquivos -> tabela de 30 min com flags de QC (tabelas 26-28)
 
 Rode celula por celula (#%%) no Spyder ou no VS Code.
 """
@@ -328,4 +329,42 @@ print('\nNosso calculo x EddyPro (mesmos 30 min):')
 print(comparacao.round(4).to_string(index=False))
 comparacao.round(6).to_csv(PASTA_TAB / '25_comparacao_eddypro_5.5.csv',
                            index=False, encoding='utf-8-sig')
+print('\nTabelas salvas em:', PASTA_TAB)
+
+
+#%% 5.6 Todos os arquivos do periodo -> tabela de 30 min com flags de QC
+# Aplica 5.2a a 5.5 a cada arquivo, um por vez (le, calcula, guarda uma
+# linha, descarta), como na versao simples. As flags de cada teste viram
+# colunas; flag_geral = a maior delas. Nenhuma meia hora e removida aqui:
+# o filtro pela flag entra so no ciclo diario (5.7).
+
+from funcoes_asc import (processar_arquivo_completo, processar_pasta,
+                         dividir_por_etapa, ETAPAS_TABELA_COMPLETA,
+                         resumo_flags)
+
+arquivos = sorted(PASTA_ASC[PERIODO].glob('*.asc'))
+print(f'Processando {len(arquivos)} arquivos...')
+fluxos_30min, erros = processar_pasta(arquivos, processar_arquivo_completo)
+print(f'\nLinhas na tabela: {len(fluxos_30min)}   '
+      f'Arquivos com erro: {len(erros)}')
+if len(erros):
+    print(erros.to_string(index=False))
+
+fluxos_30min.to_csv(PASTA_TAB / '26_fluxos_30min_completo.csv', index=False,
+                    encoding='utf-8-sig')
+erros.to_csv(PASTA_TAB / '27_arquivos_com_erro.csv', index=False,
+             encoding='utf-8-sig')
+
+# Quantas meias horas ficaram com flag 0, 1 e 2 em cada teste
+flags_resumo = resumo_flags(fluxos_30min)
+print('\nFlags de controle de qualidade:')
+print(flags_resumo.to_string(index=False))
+flags_resumo.to_csv(PASTA_TAB / '28_resumo_flags_qc.csv', index=False,
+                    encoding='utf-8-sig')
+
+# Mesma tabela separada por etapa do calculo
+PASTA_ETAPAS = PASTA_TAB / 'etapas_30min'
+PASTA_ETAPAS.mkdir(exist_ok=True)
+for nome, tab in dividir_por_etapa(fluxos_30min, ETAPAS_TABELA_COMPLETA).items():
+    tab.to_csv(PASTA_ETAPAS / nome, index=False, encoding='utf-8-sig')
 print('\nTabelas salvas em:', PASTA_TAB)

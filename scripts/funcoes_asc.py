@@ -1337,3 +1337,148 @@ def plot_serie_periodo(serie, titulo, arquivo=None, colunas=None,
         fig.savefig(arquivo, dpi=200, bbox_inches='tight')
         print('Figura salva em:', arquivo)
     return fig
+
+
+#%% 5.6 Versao completa: um arquivo de 30 min -> uma linha (com flags de QC)
+
+def processar_arquivo_completo(caminho):
+    """Calcula os fluxos de um arquivo .asc (30 min) com o controle de
+    qualidade completo, na mesma ordem das celulas 5.2a a 5.5:
+
+      5.2a -9999 -> NaN                    (tratar_ausentes)
+      5.2b flags de diagnostico e sinal    (flags_diagnostico)
+      5.2c limites absolutos               (aplicar_limites_absolutos)
+      5.2d picos (mediana e MAD)           (remover_picos_mad)
+      5.2e completude                      (completude_e_balanco)
+      5.2f interpolacao das falhas curtas  (interpolar_falhas_curtas)
+      5.3  rotacao dupla                   (rotacao_dupla)
+      5.4  theta, e, q, medias, flutuacoes (variaveis_e_flutuacoes)
+      5.5  covariancias, H, LE, Tau        (calcular_fluxos)
+
+    As flags viram colunas. flag_geral = a maior das cinco flags
+    (diagnostico, sinal do IRGA, limites, picos, completude).
+
+    Retorna um dicionario = uma linha da tabela de 30 min.
+    """
+    import numpy as np
+
+    df, _ = ler_asc(caminho)
+    df_qc, aus, _ = tratar_ausentes(df)                              # 5.2a
+    flags_diag, _ = flags_diagnostico(df_qc)                         # 5.2b
+    df_qc, lim, flag_lim = aplicar_limites_absolutos(df_qc)          # 5.2c
+    df_qc, pic, _, flag_pic = remover_picos_mad(df_qc)               # 5.2d
+    flag_comp, bal = completude_e_balanco(df_qc, aus, lim, pic)      # 5.2e
+    df_qc, interp, _ = interpolar_falhas_curtas(df_qc)               # 5.2f
+    df_rot, ang, _ = rotacao_dupla(df_qc)                            # 5.3
+    df_f, med, _ = variaveis_e_flutuacoes(df_rot)                    # 5.4
+    flx, _ = calcular_fluxos(df_f, med)                              # 5.5
+
+    flag_geral = max(flags_diag['flag_diagnostico'],
+                     flags_diag['flag_sinal_irga'], flag_lim, flag_pic,
+                     flag_comp)
+
+    ini_utc = inicio_pelo_nome(caminho)
+    fim_utc = ini_utc + pd.Timedelta(minutes=30)
+    ini_loc = ini_utc.tz_convert(FUSO_LOCAL)
+    fim_loc = fim_utc.tz_convert(FUSO_LOCAL)
+    n_aus = int(aus['n_NaN'].max())
+    rho = flx['rho (kg/m3)']
+
+    return {
+        'arquivo': Path(caminho).name,
+        'date_local': f'{ini_loc:%Y-%m-%d}',
+        'time_start_local': f'{ini_loc:%H:%M}',
+        'time_end_local': f'{fim_loc:%H:%M}',
+        'date_utc': f'{ini_utc:%Y-%m-%d}',
+        'time_start_utc': f'{ini_utc:%H:%M}',
+        'time_end_utc': f'{fim_utc:%H:%M}',
+        # 5.2a dado ausente
+        'n_registros': len(df),
+        'n_ausentes_-9999': n_aus,
+        'percentual_ausente': round(100 * n_aus / 18000, 3),
+        # 5.2b a 5.2f controle de qualidade
+        'flag_diagnostico': flags_diag['flag_diagnostico'],
+        'sinal_irga_medio (%)': flags_diag['sinal_irga_medio_%'],
+        'flag_sinal_irga': flags_diag['flag_sinal_irga'],
+        'n_fora_dos_limites': int(lim['n_removidos'].sum()),
+        'pct_fora_dos_limites_max': float(lim['percentual_removido'].max()),
+        'flag_limites': flag_lim,
+        'n_picos': int(pic['n_picos_removidos'].sum()),
+        'pct_picos_max': float(pic['percentual_removido'].max()),
+        'flag_picos': flag_pic,
+        'pct_originalmente_ausente_max':
+            float(bal['percentual_originalmente_ausente'].max()),
+        'flag_completude': flag_comp,
+        'n_interpolados': int(interp['n_interpolados'].sum()),
+        'pct_NaN_restante_max': float(interp['percentual_NaN_restante'].max()),
+        'flag_geral': flag_geral,
+        # 5.3 rotacao
+        'alfa_graus': ang['alfa_graus'],
+        'beta_graus': ang['beta_graus'],
+        'vento_medio (m/s)': med['u_med (m/s)'],
+        'dp_u (m/s)': df_rot['u_rot (m/s)'].std(),
+        'dp_v (m/s)': df_rot['v_rot (m/s)'].std(),
+        'dp_w (m/s)': df_rot['w_rot (m/s)'].std(),
+        # 5.4 medias
+        'T_sonica_media (C)': med['T_med (K)'] - 273.15,
+        'p_media (hPa)': med['p_med (hPa)'],
+        'q_media (kg/kg)': med['q_med (kg/kg)'],
+        'dp_T_sonica (C)': df_rot['T (C)'].std(),
+        'dp_H2O (mmol/mol)': df_rot['H2O (mmol/mol)'].std(),
+        # 5.5 covariancias, propriedades do ar e fluxos
+        'cov_w_theta (K m/s)': flx['cov_w_theta (K m/s)'],
+        'cov_w_q (kg/kg m/s)': flx['cov_w_q (kg/kg m/s)'],
+        'cov_u_w (m2/s2)': flx['cov_u_w (m2/s2)'],
+        'rho (kg/m3)': rho,
+        'cp (J/kg/K)': flx['cp (J/kg/K)'],
+        'Lv (J/kg)': flx['Lv (J/kg)'],
+        'H (W/m2)': flx['H (W/m2)'],
+        'LE (W/m2)': flx['LE (W/m2)'],
+        'Tau_folha (N/m2)': flx['Tau (N/m2)'],             # -rho*cov(u,w)
+        'Tau_conv_eddypro (N/m2)': -flx['Tau (N/m2)'],     # rho*cov(u,w)
+        'u_star (m/s)': float(np.sqrt(abs(flx['Tau (N/m2)']) / rho)),
+    }
+
+
+# Tabela de 30 min da versao completa separada por etapa
+ETAPAS_TABELA_COMPLETA = {
+    'etapa1': ('01_etapa1_dado_ausente_-9999.csv',
+               ['n_registros', 'n_ausentes_-9999', 'percentual_ausente']),
+    'etapa2': ('02_etapa2_controle_de_qualidade.csv',
+               ['flag_diagnostico', 'sinal_irga_medio (%)', 'flag_sinal_irga',
+                'n_fora_dos_limites', 'pct_fora_dos_limites_max',
+                'flag_limites', 'n_picos', 'pct_picos_max', 'flag_picos',
+                'pct_originalmente_ausente_max', 'flag_completude',
+                'n_interpolados', 'pct_NaN_restante_max', 'flag_geral']),
+    'etapa3': ('03_etapa3_rotacao_dupla.csv',
+               ['alfa_graus', 'beta_graus', 'vento_medio (m/s)',
+                'dp_u (m/s)', 'dp_v (m/s)', 'dp_w (m/s)']),
+    'etapa4': ('04_etapa4_medias_30min.csv',
+               ['T_sonica_media (C)', 'p_media (hPa)', 'q_media (kg/kg)',
+                'dp_T_sonica (C)', 'dp_H2O (mmol/mol)']),
+    'etapa5': ('05_etapa5_covariancias.csv',
+               ['cov_w_theta (K m/s)', 'cov_w_q (kg/kg m/s)',
+                'cov_u_w (m2/s2)']),
+    'etapa6': ('06_etapa6_propriedades_do_ar.csv',
+               ['rho (kg/m3)', 'cp (J/kg/K)', 'Lv (J/kg)']),
+    'etapa7': ('07_etapa7_fluxos.csv',
+               ['H (W/m2)', 'LE (W/m2)', 'Tau_folha (N/m2)',
+                'Tau_conv_eddypro (N/m2)', 'u_star (m/s)', 'flag_geral']),
+}
+
+COLUNAS_FLAG_QC = ['flag_diagnostico', 'flag_sinal_irga', 'flag_limites',
+                   'flag_picos', 'flag_completude', 'flag_geral']
+
+
+def resumo_flags(tabela, colunas=COLUNAS_FLAG_QC):
+    """Quantas meias horas ficaram com flag 0, 1 e 2 em cada teste."""
+    linhas = []
+    for col in colunas:
+        cont = tabela[col].value_counts()
+        n = len(tabela)
+        linha = {'teste': col}
+        for f in (0, 1, 2):
+            linha[f'n_flag_{f}'] = int(cont.get(f, 0))
+            linha[f'pct_flag_{f}'] = round(100 * cont.get(f, 0) / n, 1)
+        linhas.append(linha)
+    return pd.DataFrame(linhas)

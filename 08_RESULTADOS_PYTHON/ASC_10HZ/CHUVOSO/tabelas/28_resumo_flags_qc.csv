@@ -1,0 +1,7 @@
+﻿teste,n_flag_0,pct_flag_0,n_flag_1,pct_flag_1,n_flag_2,pct_flag_2
+flag_diagnostico,214,86.6,0,0.0,33,13.4
+flag_sinal_irga,176,71.3,42,17.0,29,11.7
+flag_limites,246,99.6,1,0.4,0,0.0
+flag_picos,240,97.2,0,0.0,7,2.8
+flag_completude,247,100.0,0,0.0,0,0.0
+flag_geral,171,69.2,35,14.2,41,16.6
