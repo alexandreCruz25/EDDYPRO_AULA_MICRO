@@ -1,0 +1,9 @@
+﻿coluna,simbolo,descricao,unidade,usada_para,n_registros,n_-9999,media_(deve_ser_~0),desvio_padrao
+u,u',Flutuacao do vento na direcao do vento medio (apos rotacao dupla),m s-1,Tau,18000,17,0.0,1.3741852185705101
+v,v',Flutuacao do vento transversal (apos rotacao dupla),m s-1,-,18000,17,0.0,1.1778694425846983
+w,w',Flutuacao do vento vertical (apos rotacao dupla),m s-1,"H, LE e Tau",18000,17,0.0,0.8628216964822031
+ts,Ts',Flutuacao da temperatura sonica,K,H,18000,17,0.0,0.4825413691409239
+co2,CO2',Flutuacao da densidade molar de CO2,mmol m-3,-,18000,0,0.0,0.08144243108847583
+h2o,H2O',Flutuacao da densidade molar de vapor d agua,mmol m-3,LE,18000,0,0.0,25.341407265063445
+air_t,T_ar',Flutuacao da temperatura do ar,K,-,18000,0,0.0,0.32423843431678684
+air_p,p',Flutuacao da pressao do ar,Pa,-,18000,0,0.0,14.14956190274524

@@ -1,0 +1,13 @@
+﻿fluxo,comparacao,n,r,inclinacao,intercepto,vies_medio,rmse
+H,Level 7 x EddyPro final,192,0.9985,1.0288,5.2814,6.123,10.0139
+H,Level 7 x EddyPro sem correcoes (un_),192,1.0,1.0001,0.0001,0.002,0.0071
+H,asc 10 Hz simples x EddyPro final,192,0.9956,1.1321,-2.3954,1.4626,21.1466
+H,asc 10 Hz simples x Level 7,192,0.9932,1.096,-8.0534,-4.6605,21.0817
+LE,Level 7 x EddyPro final,194,0.9952,0.8741,3.9335,-11.8248,26.6639
+LE,Level 7 x EddyPro sem correcoes (un_),194,1.0,1.0001,-0.0,0.0152,0.024
+LE,asc 10 Hz simples x EddyPro final,194,0.9479,0.8405,5.7223,-14.2315,52.8588
+LE,asc 10 Hz simples x Level 7,194,0.9587,0.9679,1.2284,-2.4067,39.9173
+Tau,Level 7 x EddyPro final,188,0.9998,0.9791,0.0015,0.0033,0.0064
+Tau,Level 7 x EddyPro sem correcoes (un_),188,1.0,1.0001,-0.0,-0.0,0.0
+Tau,asc 10 Hz simples x EddyPro final,188,0.9874,0.7865,-0.0027,0.0162,0.0519
+Tau,asc 10 Hz simples x Level 7,188,0.9877,0.8034,-0.0039,0.0129,0.0474

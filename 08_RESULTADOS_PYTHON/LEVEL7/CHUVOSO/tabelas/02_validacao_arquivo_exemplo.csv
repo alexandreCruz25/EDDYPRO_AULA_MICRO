@@ -1,0 +1,5 @@
+﻿fluxo,level7_este_calculo,eddypro_sem_correcoes_un,eddypro_final,dif_%_vs_un,dif_%_vs_final
+H (W/m2),261.188252,261.175,234.97,0.005074,11.158128
+LE (W/m2),466.315383,466.252,520.478,0.013594,-10.406322
+Tau (N/m2) - u_w e v_w (como o EddyPro),-0.581338,-0.581306,-0.59726,0.005538,-2.665809
+Tau (N/m2) - so u_w (como a folha),-0.567218,-0.581306,-0.59726,-2.423593,-5.030053

@@ -166,3 +166,24 @@ def pasta_saida_asc(periodo, tipo, versao='completa'):
     pasta = raiz / periodo / tipo
     pasta.mkdir(parents=True, exist_ok=True)
     return pasta
+
+
+#%% Etapa 6 - saida de alta frequencia do EddyPro, Level 7 (10 Hz)
+# Um arquivo por meia hora; o nome marca o FIM do intervalo (UTC).
+# Ja passou por picos, crosswind, angulo de ataque, rotacao dupla, time lag
+# e media em bloco: as colunas sao FLUTUACOES (media ~0).
+
+PASTA_LEVEL7 = {
+    'CHUVOSO': PASTA_EDDYPRO / 'CHUVOSO' / 'eddypro_raw_datasets' / 'level_7',
+    'SECO':    PASTA_EDDYPRO / 'SECO' / 'eddypro_raw_datasets' / 'level_7',
+}
+
+PASTA_SAIDA_LEVEL7 = RAIZ / '08_RESULTADOS_PYTHON' / 'LEVEL7'
+
+
+def pasta_saida_level7(periodo, tipo):
+    """Ex.: pasta_saida_level7('CHUVOSO', 'figuras') -> .../LEVEL7/CHUVOSO/figuras
+    Cria a pasta se ela ainda nao existir."""
+    pasta = PASTA_SAIDA_LEVEL7 / periodo / tipo
+    pasta.mkdir(parents=True, exist_ok=True)
+    return pasta
