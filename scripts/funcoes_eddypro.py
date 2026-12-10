@@ -808,9 +808,11 @@ def ler_ciclo_csv(arquivo):
 
 
 def _painel_ciclo(ax, tabela, variaveis, cores_linha, estatistica='media',
-                  faixa='dp', lim=None, destaque=None, rotulo_var=False):
+                  faixa='dp', lim=None, destaque=None, rotulo_var=False,
+                  texto_curto=False):
     """Desenha um painel de ciclo diario (uma ou mais variaveis) em `ax`.
-    Mesmo estilo de plot_ciclo_diario. Retorna nada."""
+    Mesmo estilo de plot_ciclo_diario. Retorna nada.
+    texto_curto: escreve so o valor junto do triangulo (paineis estreitos)."""
     import numpy as np
 
     h = np.array([int(t[:2]) + int(t[3:]) / 60 for t in tabela.index]) + 0.25
@@ -847,8 +849,9 @@ def _painel_ciclo(ax, tabela, variaveis, cores_linha, estatistica='media',
                            s=60, color=cor, edgecolor='black', linewidth=0.6,
                            zorder=5, clip_on=False)
                 for hx, v in zip(h[sel], y[mascara]):
-                    txt = (f'{var}: ' if rotulo_var else '') + \
-                          f'{_texto_valor(v)} ({nome_curto}, off scale)'
+                    txt = (f'{var}: ' if rotulo_var else '') + (
+                        _texto_valor(v) if texto_curto
+                        else f'{_texto_valor(v)} ({nome_curto}, off scale)')
                     ax.annotate(txt, (hx, borda),
                                 xytext=((-8 if hx > 18 else 8), 4 if lado == 'bottom' else -4),
                                 textcoords='offset points',
@@ -921,7 +924,8 @@ def plot_comparacao_ciclo(tabelas, titulos, cores_linha, rotulos, titulo,
             _painel_ciclo(ax, tabelas[per], variaveis, cores_linha,
                           estatistica, faixa, (limites or {}).get(chave),
                           (destaques or {}).get(per),
-                          rotulo_var=(len(variaveis) > 1))
+                          rotulo_var=(len(variaveis) > 1),
+                          texto_curto=(len(periodos) >= 3))
             if j == 0:
                 ax.set_ylabel(rotulo)
         eixos[0, j].set_title(titulos[per], fontsize=13, loc='left')
@@ -963,8 +967,10 @@ def plot_comparacao_ciclo(tabelas, titulos, cores_linha, rotulos, titulo,
         textos_n.append(f'{titulos[per].split(" (")[0]}: '
                         f'{int(min(t[v]["n"].min() for v in vs))}-'
                         f'{int(max(t[v]["n"].max() for v in vs))}')
+    nota_fora = ('; triangles: off-scale value (written beside)'
+                 if len(periodos) >= 3 and limites else '')
     fig.text(0.5, 0.005, f'{nome_est} of each half-hour over all days; valid '
-             f'values per half-hour - ' + '; '.join(textos_n) + '.',
+             f'values per half-hour - ' + '; '.join(textos_n) + nota_fora + '.',
              ha='center', va='bottom', fontsize=9, color='0.3')
     fig.suptitle(titulo, fontsize=18, fontweight='bold', y=0.995)
     fig.tight_layout(rect=(0, 0.025, 1, 0.93))

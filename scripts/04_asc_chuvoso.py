@@ -24,6 +24,12 @@ Subetapas (podem mudar ao longo do trabalho)
       flutuacoes (media em bloco)                          <- feita
   5.5 Covariancias e fluxos H, LE e Tau + comparacao com o EddyPro  <- feita
   5.6 Todos os arquivos -> tabela de 30 min com flags de QC (tabelas 26-28)
+  5.6b Serie temporal dos fluxos com os pontos coloridos pela flag (figuras 05-06)
+  5.6c Boxplot por hora do dia, pontos pela flag e pelo dia (figuras 07a-07b)
+  5.6d Serie temporal sem a flag 2 (figura 08, tabela 29)
+  5.6e Serie temporal final sem a flag 2, linhas continuas (figura 09)
+  5.7 Ciclo diario sem flag 2 (figuras 10-11, tabela 30)
+  5.7b Ciclos lado a lado: simples x completo x EddyPro (figuras 12-13)
 
 Rode celula por celula (#%%) no Spyder ou no VS Code.
 """
@@ -368,3 +374,185 @@ PASTA_ETAPAS.mkdir(exist_ok=True)
 for nome, tab in dividir_por_etapa(fluxos_30min, ETAPAS_TABELA_COMPLETA).items():
     tab.to_csv(PASTA_ETAPAS / nome, index=False, encoding='utf-8-sig')
 print('\nTabelas salvas em:', PASTA_TAB)
+
+
+#%% 5.6b Serie temporal dos fluxos de 30 min, pontos coloridos pela flag_geral
+# Mesmo formato dos graficos 1 e 2 da etapa 2.2 do EddyPro: horario = FIM do
+# intervalo (hora local), noites sombreadas, Tau na convencao do EddyPro
+# (rho*cov(u,w), negativo). Grafico 1 com a escala completa; grafico 2 com
+# a escala do EddyPro (LIMITES_ZOOM), pontos fora dela como triangulos.
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+from config import (LATITUDE, LONGITUDE, FUSO_LOCAL, ROTULOS, NOME_PERIODO,
+                    CORES_FLAG, NOMES_FLAG, LIMITES_ZOOM)
+from funcoes_eddypro import elevacao_solar, plot_serie_flags
+
+PASTA_FIG = pasta_saida_asc(PERIODO, 'figuras')
+
+t30 = pd.read_csv(PASTA_TAB / '26_fluxos_30min_completo.csv')
+inicio_utc = pd.to_datetime(t30['date_utc'] + ' ' + t30['time_start_utc']).dt.tz_localize('UTC')
+fim_utc = inicio_utc + pd.Timedelta(minutes=30)
+serie_qc = pd.DataFrame({
+    'H': t30['H (W/m2)'].values,
+    'LE': t30['LE (W/m2)'].values,
+    'Tau': t30['Tau_conv_eddypro (N/m2)'].values,
+    'flag_geral': t30['flag_geral'].values,
+}, index=pd.DatetimeIndex(fim_utc).tz_convert(FUSO_LOCAL))
+meio = inicio_utc + pd.Timedelta(minutes=15)
+serie_qc['dia'] = (np.asarray(elevacao_solar(meio, LATITUDE, LONGITUDE)) > 0).astype(int)
+
+FLUXOS_QC = {'H': 'flag_geral', 'LE': 'flag_geral', 'Tau': 'flag_geral'}
+
+fig = plot_serie_flags(
+    serie_qc, FLUXOS_QC, ROTULOS, CORES_FLAG, NOMES_FLAG,
+    titulo=f'Campina - {NOME_PERIODO[PERIODO]} - Raw 10 Hz with QC (no filter)',
+    arquivo=PASTA_FIG / '05_serie_temporal_flags_completo.png')
+plt.show()
+
+fig = plot_serie_flags(
+    serie_qc, FLUXOS_QC, ROTULOS, CORES_FLAG, NOMES_FLAG,
+    titulo=f'Campina - {NOME_PERIODO[PERIODO]} - Raw 10 Hz with QC '
+           '(no filter, zoomed scale)',
+    arquivo=PASTA_FIG / '06_serie_temporal_flags_completo_zoom.png',
+    limites=LIMITES_ZOOM)
+plt.show()
+
+
+#%% 5.6c Boxplot por hora do dia, pontos coloridos pela flag_geral e pelo dia
+# Mesmo formato dos graficos 3a e 3b da etapa 2.2 do EddyPro. Cada intervalo
+# de 30 min entra na hora do seu centro (ex.: 10:00-10:30 -> 10 h). Caixas
+# com TODOS os valores (sem filtro); escala do EddyPro (LIMITES_ZOOM).
+# Usa a serie_qc montada na 5.6b.
+
+from config import CORES_DIAS
+from funcoes_eddypro import plot_boxplot_horario
+
+titulo = (f'Campina - {NOME_PERIODO[PERIODO]} - Raw 10 Hz with QC by hour '
+          'of day (no filter)')
+fig = plot_boxplot_horario(
+    serie_qc, FLUXOS_QC, ROTULOS, CORES_FLAG, NOMES_FLAG, titulo=titulo,
+    arquivo=PASTA_FIG / '07a_boxplot_hora_flag_completo.png',
+    limites=LIMITES_ZOOM, cor_por='flag')
+plt.show()
+
+fig = plot_boxplot_horario(
+    serie_qc, FLUXOS_QC, ROTULOS, CORES_FLAG, NOMES_FLAG, titulo=titulo,
+    arquivo=PASTA_FIG / '07b_boxplot_hora_dia_completo.png',
+    limites=LIMITES_ZOOM, cor_por='dia', cores_dias=CORES_DIAS)
+plt.show()
+
+
+#%% 5.6d Remover as meias horas com flag_geral = 2 e refazer a serie temporal
+# Os valores removidos viram NaN (as linhas continuam na tabela) e aparecem
+# como falhas na linha. Mesma figura da 5.6b com a escala do EddyPro.
+
+from funcoes_eddypro import remover_por_flag, resumo_fluxos
+
+serie_sem2, removidos = remover_por_flag(serie_qc, FLUXOS_QC, flags_removidas=(2,))
+print('Valores removidos (flag 2):')
+print(removidos.round(1))
+
+# Estatisticas antes x depois do filtro
+unidades = {'H': 'W/m2', 'LE': 'W/m2', 'Tau': 'N/m2'}
+colunas_est = ['n_validos', 'min', 'p05', 'p25', 'mediana', 'media',
+               'p75', 'p95', 'max']
+comparacao = pd.concat(
+    {'sem filtro': resumo_fluxos(serie_qc, FLUXOS_QC, unidades)[colunas_est],
+     'sem flag 2': resumo_fluxos(serie_sem2, FLUXOS_QC, unidades)[colunas_est]},
+    axis=0).swaplevel().sort_index(level=0, sort_remaining=False)
+print(comparacao.round(2))
+comparacao.round(4).to_csv(PASTA_TAB / '29_estatisticas_sem_flag2_completo.csv',
+                           encoding='utf-8-sig')
+
+cores_restantes = {f: c for f, c in CORES_FLAG.items() if f != 2}
+fig = plot_serie_flags(
+    serie_sem2, FLUXOS_QC, ROTULOS, cores_restantes, NOMES_FLAG,
+    titulo=f'Campina - {NOME_PERIODO[PERIODO]} - Raw 10 Hz with QC '
+           '(flag 2 removed)',
+    arquivo=PASTA_FIG / '08_serie_temporal_sem_flag2_completo.png',
+    limites=LIMITES_ZOOM)
+plt.show()
+
+
+#%% 5.6e Serie temporal final (sem flag 2), linhas continuas
+# Mesmo formato do grafico final do EddyPro (2.5): H em vermelho, LE em
+# amarelo, Tau em azul, sem a cor das flags. Os valores removidos (flag 2)
+# ficam como espacos em branco na linha. Usa a serie_sem2 da 5.6d.
+
+from config import CORES_LINHA, LIMITES_FINAL
+from funcoes_eddypro import plot_serie_linhas
+
+fig = plot_serie_linhas(
+    serie_sem2, FLUXOS_QC, ROTULOS, CORES_LINHA,
+    titulo=f'Campina - {NOME_PERIODO[PERIODO]} - Raw 10 Hz with QC '
+           '(flag 2 removed)',
+    arquivo=PASTA_FIG / '09_serie_temporal_final_completo.png',
+    limites=LIMITES_FINAL, ligar_falhas=False)
+plt.show()
+
+
+#%% 5.7 Ciclo diario (media +/- desvio padrao) sem flag 2
+# Usa a serie_sem2 da 5.6d. O ponto de 06/03 22:00-22:30 (H = -937 W m-2,
+# flag 1) foi mantido de proposito: nosso controle de qualidade nao tem o
+# teste de estacionaridade que o EddyPro usa.
+
+from config import LIMITES_CICLO_CHUVOSO, LIMITES_CICLO_ENERGIA_CHUVOSO
+from funcoes_eddypro import (ciclo_diario, plot_ciclo_diario,
+                             plot_ciclo_diario_energia, achatar_colunas,
+                             salvar_csv)
+
+FLUXOS_LISTA = ['H', 'LE', 'Tau']
+ciclo_completo = ciclo_diario(serie_sem2, FLUXOS_LISTA)
+print(ciclo_completo[FLUXOS_LISTA].round(2).to_string())
+
+titulo = (f'Campina - {NOME_PERIODO[PERIODO]} - Diurnal Cycle '
+          '(mean, raw 10 Hz with QC, flag 2 removed)')
+fig = plot_ciclo_diario(
+    ciclo_completo, FLUXOS_LISTA, ROTULOS, CORES_LINHA, titulo=titulo,
+    arquivo=PASTA_FIG / '10_ciclo_diario_completo.png',
+    estatistica='media', faixa='dp', limites=LIMITES_CICLO_CHUVOSO)
+plt.show()
+
+fig = plot_ciclo_diario_energia(
+    ciclo_completo, CORES_LINHA, titulo=titulo,
+    arquivo=PASTA_FIG / '11_ciclo_diario_H_LE_juntos_completo.png',
+    estatistica='media', faixa='dp', limites=LIMITES_CICLO_ENERGIA_CHUVOSO)
+plt.show()
+
+salvar_csv(achatar_colunas(ciclo_completo),
+           PASTA_TAB / '30_ciclo_diario_30min_completo.csv')
+
+#%% 5.7b Comparacao dos ciclos lado a lado (mesma escala):
+#      simples (sem QC) x completo (com QC, sem flag 2) x EddyPro (sem flag 2)
+
+from config import (PASTA_SAIDA, LIMITES_COMPARACAO_3PAINEIS,
+                    LIMITES_COMPARACAO_ENERGIA)
+from funcoes_eddypro import ler_ciclo_csv, plot_comparacao_ciclo
+
+ciclo_simples = ler_ciclo_csv(pasta_saida_asc(PERIODO, 'tabelas', versao='simples')
+                              / '06_ciclo_diario_30min_simples.csv')
+ciclo_eddypro = ler_ciclo_csv(PASTA_SAIDA / PERIODO / 'tabelas' /
+                              '03_ciclo_diario_30min.csv')
+ciclos_comp = {'SIMPLES': ciclo_simples, 'COMPLETO': ciclo_completo,
+               'EDDYPRO': ciclo_eddypro}
+titulos_comp = {'SIMPLES': 'Raw 10 Hz - no QC',
+                'COMPLETO': 'Raw 10 Hz - with QC (flag 2 removed)',
+                'EDDYPRO': 'EddyPro (flag 2 removed)'}
+titulo = (f'Campina - {NOME_PERIODO[PERIODO]} - Diurnal Cycle: '
+          'raw 10 Hz (no QC / with QC) x EddyPro (mean)')
+
+fig = plot_comparacao_ciclo(
+    ciclos_comp, titulos_comp, CORES_LINHA, ROTULOS, titulo=titulo,
+    arquivo=PASTA_FIG / '12_ciclo_diario_simples_completo_eddypro_3paineis.png',
+    versao='3paineis', estatistica='media', faixa='dp',
+    limites=LIMITES_COMPARACAO_3PAINEIS)
+plt.show()
+
+fig = plot_comparacao_ciclo(
+    ciclos_comp, titulos_comp, CORES_LINHA, ROTULOS, titulo=titulo,
+    arquivo=PASTA_FIG / '13_ciclo_diario_simples_completo_eddypro_H_LE_juntos.png',
+    versao='energia', estatistica='media', faixa='dp',
+    limites=LIMITES_COMPARACAO_ENERGIA)
+plt.show()
